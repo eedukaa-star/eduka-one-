@@ -1,0 +1,6 @@
+{
+  "name": "E-Duka",
+  "description": "Multi-vendor e-commerce marketplace, POS, customer debt tracking, and delivery management platform for Rwanda.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
