@@ -238,7 +238,40 @@ export function sanitizeCsvCell(value: unknown): string {
   return `"${neutralized.replace(/"/g, '""')}"`;
 }
 
-export function mapDbError(error: { code?: string; message?: string }, fallback = 'Database operation failed.'): AppError {
+function sanitizeDiagnosticText(raw: unknown): string {
+  if (typeof raw !== 'string' || !raw) return '';
+  return raw
+    .replace(/https?:\/\/\S+/gi, '[url]')
+    .replace(/Bearer\s+\S+/gi, 'Bearer [redacted]')
+    .replace(/[A-Za-z0-9_-]{24,}\.[A-Za-z0-9_-]{12,}\.[A-Za-z0-9_-]{12,}/g, '[jwt]')
+    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[email]')
+    .replace(/\b(sb_secret_|sbp_|sk-|eyJ)[A-Za-z0-9_-]+/g, '[redacted]')
+    .slice(0, 220);
+}
+
+const SCHEMA_ERROR_CODES = new Set(['42P01', 'PGRST205', 'PGRST202', '42883', '42703']);
+
+/**
+ * Logs non-secret diagnostic details for missing table/column/RPC errors so
+ * operators can pinpoint the exact failing dependency in server logs.
+ */
+export function logSchemaError(
+  context: string,
+  error: { code?: string; message?: string; hint?: string }
+): void {
+  console.error('[E-Duka API] SCHEMA_NOT_READY', {
+    context,
+    code: typeof error.code === 'string' ? error.code : 'unknown',
+    message: sanitizeDiagnosticText(error.message),
+    hint: sanitizeDiagnosticText(error.hint),
+  });
+}
+
+export function mapDbError(
+  error: { code?: string; message?: string; hint?: string },
+  fallback = 'Database operation failed.',
+  context?: string
+): AppError {
   const msg = typeof error.message === 'string' ? error.message : '';
   if (msg.includes('INSUFFICIENT_STOCK')) {
     return new AppError(409, 'INSUFFICIENT_STOCK', 'Insufficient stock quantity for one or more products.');
@@ -285,17 +318,12 @@ export function mapDbError(error: { code?: string; message?: string }, fallback 
   if (msg.includes('FORBIDDEN')) {
     return new AppError(403, 'FORBIDDEN', 'You are not authorized to perform this action.');
   }
-  if (
-    error.code === '42P01' ||
-    error.code === 'PGRST205' ||
-    error.code === 'PGRST202' ||
-    error.code === '42883' ||
-    error.code === '42703'
-  ) {
+  if (error.code && SCHEMA_ERROR_CODES.has(error.code)) {
+    logSchemaError(context ?? 'database', error);
     return new AppError(
       503,
       'SCHEMA_NOT_READY',
-      'Database tables or migrations (001–006) are not yet applied in Supabase.'
+      'Required database tables or columns were not found. Verify SUPABASE_URL points to the migrated project (migrations 001–007).'
     );
   }
   if (error.code === '23505') {

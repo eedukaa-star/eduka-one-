@@ -4,6 +4,7 @@ import { serverConfig } from '../config.js';
 import {
   assertUuid,
   getPublicProductImageUrl,
+  logSchemaError,
   mapDbError,
   sanitizeOptionalString,
   sanitizeString,
@@ -138,7 +139,9 @@ async function enrichProducts(
   }
 
   const ratingStats = new Map<string, { sum: number; count: number }>();
-  if (!revRes.error) {
+  if (revRes.error) {
+    logSchemaError('marketplace:enrich:product_reviews', revRes.error);
+  } else {
     for (const r of (revRes.data ?? []) as Array<{ product_id: string; rating: number }>) {
       const pid = String(r.product_id);
       const curr = ratingStats.get(pid) ?? { sum: 0, count: 0 };
@@ -226,7 +229,7 @@ marketplaceRouter.get('/marketplace/categories', async (_req, res, next) => {
       .order('sort_order', { ascending: true })
       .order('name_en', { ascending: true });
 
-    if (error) throw mapDbError(error, 'Failed to load categories.');
+    if (error) throw mapDbError(error, 'Failed to load categories.', 'marketplace:categories:product_categories');
     res.json({ categories: data ?? [] });
   } catch (err) {
     next(err);
@@ -245,7 +248,8 @@ marketplaceRouter.get('/marketplace/delivery-zones', async (_req, res, next) => 
       .order('district', { ascending: true });
 
     if (error) {
-      // Graceful fallback if Migration 006 has not been applied yet
+      logSchemaError('marketplace:delivery-zones:delivery_fee_zones', error);
+      // Graceful fallback if delivery_fee_zones table is unavailable
       res.json({
         zones: [
           { district: 'Gasabo', province: 'Kigali City', base_fee_rwf: 1500, free_delivery_threshold_rwf: 100000, estimated_hours: 6 },
@@ -304,7 +308,21 @@ marketplaceRouter.get('/marketplace/home', async (_req, res, next) => {
         .limit(500),
     ]);
 
-    if (prodRes.error) throw mapDbError(prodRes.error, 'Failed to load marketplace products.');
+    if (catRes.error) {
+      throw mapDbError(catRes.error, 'Failed to load marketplace categories.', 'marketplace:home:product_categories');
+    }
+    if (approvedMerchantsRes.error) {
+      throw mapDbError(approvedMerchantsRes.error, 'Failed to load marketplace merchants.', 'marketplace:home:merchants');
+    }
+    if (prodRes.error) {
+      throw mapDbError(prodRes.error, 'Failed to load marketplace products.', 'marketplace:home:products');
+    }
+    if (shopsRes.error) {
+      throw mapDbError(shopsRes.error, 'Failed to load marketplace shops.', 'marketplace:home:shops');
+    }
+    if (orderItemsRes.error) {
+      logSchemaError('marketplace:home:order_items', orderItemsRes.error);
+    }
 
     const approvedMerchantMap = new Map<string, MerchantMeta>();
     for (const m of (approvedMerchantsRes.data ?? []) as MerchantMeta[]) {
@@ -410,7 +428,7 @@ marketplaceRouter.get('/marketplace/products', async (req, res, next) => {
     }
 
     const { data, error } = await query;
-    if (error) throw mapDbError(error, 'Failed to load products.');
+    if (error) throw mapDbError(error, 'Failed to load products.', 'marketplace:products:products');
 
     let filtered = ((data ?? []) as Array<Record<string, unknown>>).filter((p) =>
       isPubliclyVisibleProduct(p, approvedIds)
@@ -455,7 +473,7 @@ marketplaceRouter.get('/marketplace/products/:id', async (req, res, next) => {
       .eq('id', productId)
       .maybeSingle();
 
-    if (error) throw mapDbError(error);
+    if (error) throw mapDbError(error, 'Failed to load product.', 'marketplace:product-detail:products');
     if (!prod || !prod.is_active || prod.is_archived) {
       throw new AppError(404, 'NOT_FOUND', 'Product not found or unavailable.');
     }
@@ -579,7 +597,7 @@ marketplaceRouter.get('/marketplace/shops', async (req, res, next) => {
         .eq('is_archived', false),
     ]);
 
-    if (shopsRes.error) throw mapDbError(shopsRes.error, 'Failed to load shops.');
+    if (shopsRes.error) throw mapDbError(shopsRes.error, 'Failed to load shops.', 'marketplace:shops:shops');
 
     const merMap = new Map<string, MerchantMeta>();
     for (const m of (merchantsRes.data ?? []) as MerchantMeta[]) merMap.set(String(m.id), m);
@@ -630,7 +648,7 @@ marketplaceRouter.get('/marketplace/shops/:id', async (req, res, next) => {
       .eq('id', shopId)
       .maybeSingle();
 
-    if (error) throw mapDbError(error);
+    if (error) throw mapDbError(error, 'Failed to load shop.', 'marketplace:shop-detail:shops');
     if (!shop || !shop.is_active || !shop.is_visible) {
       throw new AppError(404, 'NOT_FOUND', 'Shop not found.');
     }
