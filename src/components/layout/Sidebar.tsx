@@ -1,12 +1,21 @@
-import { LogOut, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react';
+import { LogIn, LogOut, PanelLeftClose, PanelLeftOpen, UserPlus, X } from 'lucide-react';
 import { getAllowedRoutesForUser, getRoleDefinition, NAV_ITEMS } from '../../config/navigation';
 import { useApp } from '../../context/AppContext';
 import { getInitials } from '../../lib/format';
-import type { NavItem } from '../../types/domain';
+import type { NavItem, RouteId } from '../../types/domain';
 import { IconByName } from '../ui/IconByName';
 import { Logo } from '../ui/Logo';
 
 const GROUPS: NavItem['group'][] = ['overview', 'commerce', 'operations', 'platform'];
+const GUEST_ROUTES: RouteId[] = [
+  'marketplace',
+  'official_store',
+  'cart',
+  'my_favorites',
+  'my_orders',
+  'my_addresses',
+  'account',
+];
 
 export function Sidebar() {
   const {
@@ -19,6 +28,7 @@ export function Sidebar() {
     mobileMenuOpen,
     setMobileMenuOpen,
     authUser,
+    openAuth,
     userProfile,
     signOut,
     supabaseStatus,
@@ -26,7 +36,9 @@ export function Sidebar() {
   } = useApp();
 
   const roleDef = getRoleDefinition(activeRole);
-  const allowedRoutes = getAllowedRoutesForUser(activeRole, merchantMemberships);
+  const allowedRoutes = authUser
+    ? getAllowedRoutesForUser(activeRole, merchantMemberships)
+    : GUEST_ROUTES;
   const allowedItems = NAV_ITEMS.filter((item) => allowedRoutes.includes(item.id));
   const displayName =
     userProfile?.fullName?.trim() || authUser?.email?.split('@')[0] || 'E-Duka User';
@@ -41,9 +53,9 @@ export function Sidebar() {
       >
         <button
           type="button"
-          onClick={() => setActiveRoute('dashboard')}
+          onClick={() => setActiveRoute(authUser ? 'dashboard' : 'marketplace')}
           className="inline-flex items-center cursor-pointer focus-visible:outline-none"
-          aria-label="E-Duka Dashboard"
+          aria-label={authUser ? 'E-Duka Dashboard' : 'E-Duka Marketplace'}
         >
           <Logo compact={collapsed} />
         </button>
@@ -140,7 +152,41 @@ export function Sidebar() {
       </nav>
 
       <div className="shrink-0 border-t border-[#E5E7EB] p-3 dark:border-[#272A30]">
-        {!collapsed ? (
+        {!authUser ? (
+          !collapsed ? (
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={() => openAuth('login', null)}
+                className="flex h-8 w-full items-center justify-center gap-2 rounded-lg border border-[#E5E7EB] bg-white px-2.5 text-xs font-medium text-[#111827] transition-colors hover:bg-[#F3F4F6] cursor-pointer dark:border-[#272A30] dark:bg-[#181A1D] dark:text-[#F3F4F6] dark:hover:bg-[#1F2226]"
+              >
+                <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
+                {t('auth.signInCta')}
+              </button>
+              <button
+                type="button"
+                onClick={() => openAuth('register', null)}
+                className="flex h-8 w-full items-center justify-center gap-2 rounded-lg bg-[#0D6E52] px-2.5 text-xs font-medium text-white transition-colors hover:bg-[#0B5C44] cursor-pointer dark:bg-[#2CA580] dark:text-[#0E0F11] dark:hover:bg-[#34B890]"
+              >
+                <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                {t('auth.registerCta')}
+              </button>
+              <p className="pt-0.5 text-center text-[11px] leading-snug text-[#6B7280] dark:text-[#8B929E]">
+                {t('brand.region')}
+              </p>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => openAuth('login', null)}
+              title={t('auth.signInCta')}
+              aria-label={t('auth.signInCta')}
+              className="flex h-9 w-full items-center justify-center rounded-lg border border-[#E5E7EB] bg-white text-[#4B5563] cursor-pointer hover:bg-[#F3F4F6] dark:border-[#272A30] dark:bg-[#181A1D] dark:text-[#9CA3AF] dark:hover:bg-[#1F2226]"
+            >
+              <LogIn className="h-4 w-4" aria-hidden="true" />
+            </button>
+          )
+        ) : !collapsed ? (
           <div className="space-y-2.5">
             <div className="flex items-center gap-2.5">
               <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#0D6E52] text-xs font-semibold text-white dark:bg-[#2CA580] dark:text-[#0E0F11]">

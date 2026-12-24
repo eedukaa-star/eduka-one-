@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -50,6 +51,20 @@ function isValidRole(value: unknown): value is UserRole {
   return typeof value === 'string' && ROLE_PRIORITY.includes(value as UserRole);
 }
 
+export const PUBLIC_ROUTES: readonly RouteId[] = ['marketplace', 'official_store'];
+
+export function isPublicRoute(route: RouteId): boolean {
+  return PUBLIC_ROUTES.includes(route);
+}
+
+export interface PendingAuthAction {
+  route: RouteId;
+  productId?: string;
+  shopId?: string;
+  action?: 'add_to_cart' | 'favorite_product' | 'favorite_shop' | 'review' | 'report_review';
+  quantity?: number;
+}
+
 export interface AuthActionResult {
   ok: boolean;
   error?: string;
@@ -91,6 +106,12 @@ interface AppContextValue {
   authLoading: boolean;
   authSession: Session | null;
   authUser: User | null;
+  authViewOpen: boolean;
+  authViewMode: 'login' | 'register';
+  pendingAuthAction: PendingAuthAction | null;
+  openAuth: (mode?: 'login' | 'register', pending?: PendingAuthAction | null) => void;
+  closeAuth: () => void;
+  consumePendingAuthAction: () => PendingAuthAction | null;
   passwordRecoveryActive: boolean;
   clearPasswordRecovery: () => void;
   recheckSupabaseConnection: () => Promise<void>;
@@ -151,7 +172,23 @@ function detectResetModeInUrl(): boolean {
   return params.get('mode') === 'reset-password' || hash.includes('type=recovery');
 }
 
+function detectInitialRouteFromUrl(): RouteId {
+  if (typeof window === 'undefined') return 'marketplace';
+  const p = window.location.pathname.toLowerCase();
+  if (p === '/official-store') return 'official_store';
+  return 'marketplace';
+}
+
+function detectInitialAuthModeFromUrl(): 'login' | 'register' | null {
+  if (typeof window === 'undefined') return null;
+  const p = window.location.pathname.toLowerCase();
+  if (p === '/login' || p === '/signin') return 'login';
+  if (p === '/signup' || p === '/register') return 'register';
+  return null;
+}
+
 export function AppProvider({ children }: { children: ReactNode }) {
+  const initialAuthMode = detectInitialAuthModeFromUrl();
   const [theme, setThemeState] = useState<ThemeMode>(readStoredTheme);
   const [language, setLanguageState] = useState<Language>(readStoredLanguage);
   const [activeRole, setActiveRole] = useState<UserRole>('customer');
@@ -161,10 +198,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [activeMerchantId, setActiveMerchantId] = useState<string | null>(null);
   const [userProfile, setUserProfile] = useState<VerifiedAccountPayload['profile']>(null);
   const [schemaReady, setSchemaReady] = useState<boolean>(true);
-  const [activeRoute, setActiveRouteState] = useState<RouteId>('dashboard');
+  const [activeRoute, setActiveRouteState] = useState<RouteId>(detectInitialRouteFromUrl);
   const [sidebarCollapsed, setSidebarCollapsedState] = useState<boolean>(readStoredSidebar);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [configGuideOpen, setConfigGuideOpen] = useState(false);
+  const [authViewOpen, setAuthViewOpen] = useState<boolean>(Boolean(initialAuthMode));
+  const [authViewMode, setAuthViewMode] = useState<'login' | 'register'>(
+    initialAuthMode ?? 'login'
+  );
+  const [pendingAuthAction, setPendingAuthAction] = useState<PendingAuthAction | null>(null);
+  const pendingAuthRef = useRef<PendingAuthAction | null>(null);
+  const hadSessionRef = useRef<boolean>(false);
 
   const [supabaseStatus, setSupabaseStatus] = useState<SupabaseConnectionStatus>('checking');
   const [supabaseAuthReachable, setSupabaseAuthReachable] = useState(false);
@@ -180,7 +224,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
   const [cartCount, setCartCount] = useState<number>(0);
 
+  const setPendingActionSynced = useCallback((next: PendingAuthAction | null) => {
+    pendingAuthRef.current = next;
+    setPendingAuthAction(next);
+  }, []);
+
   const resetAccountState = useCallback(() => {
+    hadSessionRef.current = false;
     setActiveRole('customer');
     setVerifiedRoles(['customer']);
     setMerchantIds([]);
@@ -189,7 +239,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setUserProfile(null);
     setSchemaReady(true);
     setCartCount(0);
-    setActiveRouteState('dashboard');
+    setActiveRouteState((curr) => (isPublicRoute(curr) ? curr : 'marketplace'));
   }, []);
 
   const loadAccountForSession = useCallback(
@@ -223,9 +273,33 @@ export function AppProvider({ children }: { children: ReactNode }) {
         });
         setUserProfile(apiRes.data.profile);
         setSchemaReady(apiRes.data.schemaReady);
-        setActiveRouteState((curr) =>
-          isRouteAllowedForRole(curr, nextRole, nextMemberships) ? curr : 'dashboard'
-        );
+        const isNewLogin = !hadSessionRef.current;
+        hadSessionRef.current = true;
+        setAuthViewOpen(false);
+        const pending = pendingAuthRef.current;
+        if (pending && isRouteAllowedForRole(pending.route, nextRole, nextMemberships)) {
+          try {
+            if (pending.productId) {
+              sessionStorage.setItem('eduka_open_product_id', pending.productId);
+            } else if (pending.shopId) {
+              sessionStorage.setItem('eduka_open_shop_id', pending.shopId);
+            }
+          } catch {
+            // ignore storage errors
+          }
+          setActiveRouteState(pending.route);
+          if (!pending.action) {
+            setPendingActionSynced(null);
+          }
+        } else {
+          if (pending) setPendingActionSynced(null);
+          setActiveRouteState((curr) => {
+            if (isNewLogin && nextRole !== 'customer') {
+              return 'dashboard';
+            }
+            return isRouteAllowedForRole(curr, nextRole, nextMemberships) ? curr : 'dashboard';
+          });
+        }
         return;
       }
 
@@ -336,11 +410,35 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setActiveMerchantId(
         nextMemberships.find((m) => m.status === 'approved')?.id ?? nextMemberships[0]?.id ?? null
       );
-      setActiveRouteState((curr) =>
-        isRouteAllowedForRole(curr, nextPrimary, nextMemberships) ? curr : 'dashboard'
-      );
+      const isNewLogin = !hadSessionRef.current;
+      hadSessionRef.current = true;
+      setAuthViewOpen(false);
+      const pending = pendingAuthRef.current;
+      if (pending && isRouteAllowedForRole(pending.route, nextPrimary, nextMemberships)) {
+        try {
+          if (pending.productId) {
+            sessionStorage.setItem('eduka_open_product_id', pending.productId);
+          } else if (pending.shopId) {
+            sessionStorage.setItem('eduka_open_shop_id', pending.shopId);
+          }
+        } catch {
+          // ignore storage errors
+        }
+        setActiveRouteState(pending.route);
+        if (!pending.action) {
+          setPendingActionSynced(null);
+        }
+      } else {
+        if (pending) setPendingActionSynced(null);
+        setActiveRouteState((curr) => {
+          if (isNewLogin && nextPrimary !== 'customer') {
+            return 'dashboard';
+          }
+          return isRouteAllowedForRole(curr, nextPrimary, nextMemberships) ? curr : 'dashboard';
+        });
+      }
     },
-    [resetAccountState]
+    [resetAccountState, setPendingActionSynced]
   );
 
   const recheckSupabaseConnection = useCallback(async () => {
@@ -477,16 +575,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
 
   const signOut = useCallback(async () => {
+    setPendingActionSynced(null);
+    setAuthViewOpen(false);
     if (!supabase) {
       setAuthSession(null);
       resetAccountState();
+      setActiveRouteState('marketplace');
       return;
     }
     await supabase.auth.signOut();
     setPasswordRecoveryActive(false);
     setAuthSession(null);
     resetAccountState();
-  }, [resetAccountState]);
+    setActiveRouteState('marketplace');
+  }, [resetAccountState, setPendingActionSynced]);
 
   const requestPasswordReset = useCallback(async (email: string): Promise<AuthActionResult> => {
     if (!supabase) {
@@ -571,8 +673,52 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [activeRole, merchantMemberships, activeMerchantId]
   );
 
+  const openAuth = useCallback(
+    (mode: 'login' | 'register' = 'login', pending: PendingAuthAction | null = null) => {
+      setAuthViewMode(mode);
+      if (pending !== undefined) {
+        setPendingActionSynced(pending);
+      }
+      setAuthViewOpen(true);
+      setMobileMenuOpen(false);
+    },
+    [setPendingActionSynced]
+  );
+
+  const closeAuth = useCallback(() => {
+    setAuthViewOpen(false);
+    setPendingActionSynced(null);
+    if (
+      typeof window !== 'undefined' &&
+      (window.location.pathname === '/login' ||
+        window.location.pathname === '/signin' ||
+        window.location.pathname === '/signup' ||
+        window.location.pathname === '/register')
+    ) {
+      window.history.replaceState({}, document.title, '/');
+    }
+  }, [setPendingActionSynced]);
+
+  const consumePendingAuthAction = useCallback((): PendingAuthAction | null => {
+    const current = pendingAuthRef.current;
+    if (current) {
+      setPendingActionSynced(null);
+    }
+    return current;
+  }, [setPendingActionSynced]);
+
   const setActiveRoute = useCallback(
     (route: RouteId) => {
+      if (!authSession?.user) {
+        if (isPublicRoute(route)) {
+          setActiveRouteState(route);
+          setAuthViewOpen(false);
+        } else {
+          openAuth('login', { route });
+        }
+        setMobileMenuOpen(false);
+        return;
+      }
       if (isRouteAllowedForRole(route, activeRole, merchantMemberships)) {
         setActiveRouteState(route);
       } else {
@@ -580,7 +726,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
       setMobileMenuOpen(false);
     },
-    [activeRole, merchantMemberships]
+    [activeRole, authSession?.user, merchantMemberships, openAuth]
   );
 
   const refreshCartCount = useCallback(async () => {
@@ -654,6 +800,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       authLoading,
       authSession,
       authUser,
+      authViewOpen,
+      authViewMode,
+      pendingAuthAction,
+      openAuth,
+      closeAuth,
+      consumePendingAuthAction,
       passwordRecoveryActive,
       clearPasswordRecovery,
       recheckSupabaseConnection,
@@ -697,6 +849,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       authLoading,
       authSession,
       authUser,
+      authViewOpen,
+      authViewMode,
+      pendingAuthAction,
+      openAuth,
+      closeAuth,
+      consumePendingAuthAction,
       passwordRecoveryActive,
       clearPasswordRecovery,
       recheckSupabaseConnection,

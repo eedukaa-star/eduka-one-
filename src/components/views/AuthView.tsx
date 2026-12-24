@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from 'react';
-import { Moon, Sun } from 'lucide-react';
+import { useEffect, useState, type FormEvent } from 'react';
+import { ArrowLeft, Moon, Sun } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
@@ -18,6 +18,9 @@ export function AuthView() {
     supabaseError,
     passwordRecoveryActive,
     clearPasswordRecovery,
+    authViewMode,
+    pendingAuthAction,
+    closeAuth,
     signIn,
     signUp,
     requestPasswordReset,
@@ -25,7 +28,7 @@ export function AuthView() {
     t,
   } = useApp();
 
-  const [mode, setMode] = useState<AuthMode>(passwordRecoveryActive ? 'reset' : 'login');
+  const [mode, setMode] = useState<AuthMode>(passwordRecoveryActive ? 'reset' : authViewMode);
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
@@ -34,6 +37,12 @@ export function AuthView() {
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!passwordRecoveryActive) {
+      setMode(authViewMode);
+    }
+  }, [authViewMode, passwordRecoveryActive]);
 
   const effectiveMode: AuthMode = passwordRecoveryActive ? 'reset' : mode;
 
@@ -127,7 +136,26 @@ export function AuthView() {
   return (
     <div className="flex min-h-screen flex-col bg-[#F7F7F8] text-[#111827] dark:bg-[#0E0F11] dark:text-[#F3F4F6]">
       <header className="flex h-14 items-center justify-between px-4 sm:px-6">
-        <Logo />
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={closeAuth}
+            className="inline-flex items-center cursor-pointer focus-visible:outline-none"
+            aria-label="E-Duka Marketplace"
+          >
+            <Logo />
+          </button>
+          {!passwordRecoveryActive && (
+            <button
+              type="button"
+              onClick={closeAuth}
+              className="hidden sm:inline-flex items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1.5 text-xs font-medium text-[#374151] transition-colors hover:bg-[#F3F4F6] cursor-pointer dark:border-[#272A30] dark:bg-[#181A1D] dark:text-[#D1D5DB] dark:hover:bg-[#1F2226]"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              {language === 'rw' ? 'Subira ku isoko' : 'Back to Marketplace'}
+            </button>
+          )}
+        </div>
         <div className="flex items-center gap-2">
           <div
             role="group"
@@ -187,6 +215,14 @@ export function AuthView() {
                 {effectiveMode === 'reset' && t('auth.resetSubtitle')}
               </p>
             </div>
+
+            {!passwordRecoveryActive && pendingAuthAction && (
+              <div className="mb-4 rounded-lg border border-[#0D6E52]/25 bg-[#F0FDF4] px-3.5 py-2.5 text-xs text-[#0D6E52] dark:border-[#2CA580]/30 dark:bg-[#0F2A22] dark:text-[#6EE7B7]">
+                {language === 'rw'
+                  ? 'Injira kugira ngo ukomeze igikorwa wahisemo.'
+                  : 'Sign in or create an account to continue your selected action.'}
+              </div>
+            )}
 
             {!supabaseConfigured && (
               <div className="mb-4 rounded-lg border border-[#E5E7EB] bg-[#F7F7F8] px-3.5 py-2.5 text-xs text-[#DC2626] dark:border-[#272A30] dark:bg-[#131416] dark:text-[#F87171]">
@@ -384,6 +420,19 @@ export function AuthView() {
               )}
             </div>
           </Card>
+
+          {!passwordRecoveryActive && (
+            <div className="mt-4 flex justify-center sm:hidden">
+              <button
+                type="button"
+                onClick={closeAuth}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-[#4B5563] hover:text-[#111827] cursor-pointer dark:text-[#9CA3AF] dark:hover:text-[#F3F4F6]"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                {language === 'rw' ? 'Subira ku isoko' : 'Back to Marketplace'}
+              </button>
+            </div>
+          )}
 
           <p className="mt-4 text-center text-xs text-[#6B7280] dark:text-[#8B929E]">
             {t('brand.region')} ·{' '}

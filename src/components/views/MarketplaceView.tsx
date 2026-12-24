@@ -111,7 +111,16 @@ interface MarketplaceViewProps {
 }
 
 export function MarketplaceView({ mode }: MarketplaceViewProps) {
-  const { authSession, authUser, language, refreshCartCount, setActiveRoute, t } = useApp();
+  const {
+    authSession,
+    authUser,
+    language,
+    openAuth,
+    consumePendingAuthAction,
+    refreshCartCount,
+    setActiveRoute,
+    t,
+  } = useApp();
   const accessToken = authSession?.access_token ?? '';
 
   const [subView, setSubView] = useState<'browse' | 'product' | 'shop'>('browse');
@@ -221,6 +230,37 @@ export function MarketplaceView({ mode }: MarketplaceViewProps) {
     void loadFavorites();
   }, [loadFavorites]);
 
+  // Replay pending protected marketplace action after guest signs in
+  useEffect(() => {
+    if (!accessToken) return;
+    const pending = consumePendingAuthAction();
+    if (!pending || !pending.action) return;
+    if (pending.route !== mode) return;
+
+    const run = async () => {
+      if (pending.action === 'add_to_cart' && pending.productId) {
+        const res = await addCartItem(accessToken, pending.productId, pending.quantity ?? 1);
+        if (res.error) {
+          setNotice({ type: 'error', text: res.error });
+        } else {
+          setNotice({ type: 'success', text: `${t('cust.addedToCart')}.` });
+          void refreshCartCount();
+        }
+      } else if (pending.action === 'favorite_product' && pending.productId) {
+        const res = await addFavoriteProduct(accessToken, pending.productId);
+        if (!res.error) {
+          setFavProductIds((prev) => new Set(prev).add(pending.productId!));
+        }
+      } else if (pending.action === 'favorite_shop' && pending.shopId) {
+        const res = await addFavoriteShop(accessToken, pending.shopId);
+        if (!res.error) {
+          setFavShopIds((prev) => new Set(prev).add(pending.shopId!));
+        }
+      }
+    };
+    void run();
+  }, [accessToken, consumePendingAuthAction, mode, refreshCartCount, t]);
+
   const loadHomeAndCatalog = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -311,9 +351,11 @@ export function MarketplaceView({ mode }: MarketplaceViewProps) {
 
   const handleAddToCart = async (product: MarketplaceProduct, quantity = 1) => {
     if (!accessToken) {
-      setNotice({
-        type: 'error',
-        text: language === 'rw' ? 'Banza winjire muri konti yawe.' : 'Please sign in to add items to cart.',
+      openAuth('login', {
+        route: mode,
+        productId: product.id,
+        action: 'add_to_cart',
+        quantity,
       });
       return;
     }
@@ -337,7 +379,14 @@ export function MarketplaceView({ mode }: MarketplaceViewProps) {
   };
 
   const toggleFavProduct = async (productId: string) => {
-    if (!accessToken) return;
+    if (!accessToken) {
+      openAuth('login', {
+        route: mode,
+        productId,
+        action: 'favorite_product',
+      });
+      return;
+    }
     const isFav = favProductIds.has(productId);
     const res = isFav
       ? await removeFavoriteProduct(accessToken, productId)
@@ -355,7 +404,14 @@ export function MarketplaceView({ mode }: MarketplaceViewProps) {
   };
 
   const toggleFavShop = async (shopId: string) => {
-    if (!accessToken) return;
+    if (!accessToken) {
+      openAuth('login', {
+        route: mode,
+        shopId,
+        action: 'favorite_shop',
+      });
+      return;
+    }
     const isFav = favShopIds.has(shopId);
     const res = isFav
       ? await removeFavoriteShop(accessToken, shopId)
@@ -868,7 +924,17 @@ export function MarketplaceView({ mode }: MarketplaceViewProps) {
                             ) : (
                               <button
                                 type="button"
-                                onClick={() => setReportingReviewId(rev.id)}
+                                onClick={() => {
+                                  if (!accessToken) {
+                                    openAuth('login', {
+                                      route: mode,
+                                      productId: pdpProduct.id,
+                                      action: 'report_review',
+                                    });
+                                    return;
+                                  }
+                                  setReportingReviewId(rev.id);
+                                }}
                                 className="inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-[#6B7280] hover:bg-[#F3F4F6] dark:text-[#9CA3AF] dark:hover:bg-[#1F2226]"
                               >
                                 <Flag className="h-3 w-3" />
@@ -903,6 +969,31 @@ export function MarketplaceView({ mode }: MarketplaceViewProps) {
                   )}
                 </div>
 
+                {!authUser ? (
+                  <div className="flex flex-col items-start justify-center gap-3 p-5 lg:col-span-5">
+                    <h3 className="text-sm font-semibold text-[#111827] dark:text-[#F3F4F6]">
+                      {t('cust.writeReview')}
+                    </h3>
+                    <p className="text-xs text-[#6B7280] dark:text-[#9CA3AF]">
+                      {language === 'rw'
+                        ? 'Injira muri konti yawe kugira ngo wandike igitekerezo kuri iki gicuruzwa.'
+                        : 'Sign in with your account to share a verified review of this product.'}
+                    </p>
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      onClick={() =>
+                        openAuth('login', {
+                          route: mode,
+                          productId: pdpProduct.id,
+                          action: 'review',
+                        })
+                      }
+                    >
+                      {t('auth.signInCta')}
+                    </Button>
+                  </div>
+                ) : (
                 <form onSubmit={handleSubmitReview} className="space-y-3 p-5 lg:col-span-5">
                   <h3 className="text-sm font-semibold text-[#111827] dark:text-[#F3F4F6]">
                     {t('cust.writeReview')}
@@ -960,6 +1051,7 @@ export function MarketplaceView({ mode }: MarketplaceViewProps) {
                     {reviewSubmitting ? t('common.saving') : t('cust.writeReview')}
                   </Button>
                 </form>
+                )}
               </div>
             </Card>
 

@@ -16,6 +16,8 @@ export function TopHeader() {
     activeRoute,
     setActiveRoute,
     authSession,
+    authUser,
+    openAuth,
     cartCount,
     setMobileMenuOpen,
     setConfigGuideOpen,
@@ -67,7 +69,7 @@ export function TopHeader() {
 
         <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-2 text-sm">
           <span className="hidden text-[#6B7280] whitespace-nowrap shrink-0 sm:inline dark:text-[#8B929E]">
-            {t(roleDef.labelKey)}
+            {authUser ? t(roleDef.labelKey) : 'E-Duka'}
           </span>
           <span
             aria-hidden="true"
@@ -76,7 +78,7 @@ export function TopHeader() {
             /
           </span>
           <span className="truncate font-medium text-[#111827] dark:text-[#F3F4F6]">
-            {currentNav ? t(currentNav.labelKey) : t('nav.dashboard')}
+            {currentNav ? t(currentNav.labelKey) : t('nav.marketplace')}
           </span>
         </nav>
       </div>
@@ -111,7 +113,7 @@ export function TopHeader() {
           </button>
         </div>
 
-        {accessToken && isRouteAllowedForRole('cart', activeRole, merchantMemberships) && (
+        {(!authUser || isRouteAllowedForRole('cart', activeRole, merchantMemberships)) && (
           <button
             type="button"
             onClick={() => setActiveRoute('cart')}
@@ -124,7 +126,7 @@ export function TopHeader() {
             }`}
           >
             <ShoppingCart className="h-[17px] w-[17px]" />
-            {cartCount > 0 && (
+            {authUser && cartCount > 0 && (
               <span className="text-xs font-semibold tabular-nums text-[#0D6E52] dark:text-[#2CA580]">
                 {cartCount > 99 ? '99+' : cartCount}
               </span>
@@ -171,14 +173,35 @@ export function TopHeader() {
           )}
         </button>
 
-        <Button
-          variant="primary"
-          size="sm"
-          onClick={() => setConfigGuideOpen(true)}
-          className="hidden sm:inline-flex"
-        >
-          {t('header.setupGuide')}
-        </Button>
+        {authUser ? (
+          <Button
+            variant="primary"
+            size="sm"
+            onClick={() => setConfigGuideOpen(true)}
+            className="hidden sm:inline-flex"
+          >
+            {t('header.setupGuide')}
+          </Button>
+        ) : (
+          <div className="flex items-center gap-1.5">
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => openAuth('login', null)}
+              className="whitespace-nowrap"
+            >
+              {t('auth.signInCta')}
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => openAuth('register', null)}
+              className="hidden whitespace-nowrap sm:inline-flex"
+            >
+              {t('auth.registerCta')}
+            </Button>
+          </div>
+        )}
       </div>
     </header>
   );

@@ -29,10 +29,18 @@ import { RolesView } from './components/views/RolesView';
 import { SettingsView } from './components/views/SettingsView';
 import { Logo } from './components/ui/Logo';
 import { isRouteAllowedForRole } from './config/navigation';
-import { AppProvider, useApp } from './context/AppContext';
+import { AppProvider, isPublicRoute, useApp } from './context/AppContext';
 
 function WorkspaceRouter() {
-  const { activeRoute, activeRole, merchantMemberships, hasApprovedMerchantAccess } = useApp();
+  const { authUser, activeRoute, activeRole, merchantMemberships, hasApprovedMerchantAccess } =
+    useApp();
+
+  if (!authUser) {
+    if (activeRoute === 'official_store') {
+      return <MarketplaceView mode="official_store" />;
+    }
+    return <MarketplaceView mode="marketplace" />;
+  }
 
   if (!isRouteAllowedForRole(activeRoute, activeRole, merchantMemberships)) {
     return <DashboardView />;
@@ -98,12 +106,20 @@ function WorkspaceRouter() {
     case 'official_store':
       return <MarketplaceView mode="official_store" />;
     default:
-      return <DashboardView />;
+      return isPublicRoute(activeRoute) ? (
+        <MarketplaceView mode="marketplace" />
+      ) : (
+        <DashboardView />
+      );
   }
 }
 
 function ProtectedApp() {
-  const { authLoading, authUser, passwordRecoveryActive, t } = useApp();
+  const { authLoading, authUser, authViewOpen, passwordRecoveryActive, t } = useApp();
+
+  if (passwordRecoveryActive) {
+    return <AuthView />;
+  }
 
   if (authLoading) {
     return (
@@ -114,7 +130,7 @@ function ProtectedApp() {
     );
   }
 
-  if (!authUser || passwordRecoveryActive) {
+  if (!authUser && authViewOpen) {
     return <AuthView />;
   }
 
@@ -123,7 +139,7 @@ function ProtectedApp() {
       <AppShell>
         <WorkspaceRouter />
       </AppShell>
-      <ConfigGuideDialog />
+      {authUser && <ConfigGuideDialog />}
     </>
   );
 }
