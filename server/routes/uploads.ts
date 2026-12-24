@@ -4,10 +4,10 @@ import {
   isSuperAdmin,
   resolveMerchantAccess,
   sanitizeString,
-} from '../lib/merchantHelpers.ts';
-import { requireAuth, type AuthenticatedRequest } from '../middleware/auth.ts';
-import { AppError } from '../middleware/errorHandler.ts';
-import { supabaseAdmin } from '../supabase.ts';
+} from '../lib/merchantHelpers.js';
+import { requireAuth, type AuthenticatedRequest } from '../middleware/auth.js';
+import { AppError } from '../middleware/errorHandler.js';
+import { supabaseAdmin } from '../supabase.js';
 
 export const uploadsRouter = Router();
 

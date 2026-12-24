@@ -10,13 +10,13 @@ import {
   sanitizeOptionalString,
   sanitizeString,
   slugify,
-} from '../lib/merchantHelpers.ts';
+} from '../lib/merchantHelpers.js';
 import {
   requireAuth,
   requireRole,
   type AuthenticatedRequest,
-} from '../middleware/auth.ts';
-import { AppError } from '../middleware/errorHandler.ts';
+} from '../middleware/auth.js';
+import { AppError } from '../middleware/errorHandler.js';
 
 export const productsRouter = Router();
 

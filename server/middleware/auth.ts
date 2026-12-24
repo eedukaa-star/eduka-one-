@@ -1,11 +1,11 @@
 import type { NextFunction, Request, Response } from 'express';
-import { ROLE_PRIORITY, type AppRole } from '../config.ts';
+import { ROLE_PRIORITY, type AppRole } from '../config.js';
 import {
   createUserScopedClient,
   isServerSupabaseConfigured,
   supabaseAdmin,
-} from '../supabase.ts';
-import { AppError } from './errorHandler.ts';
+} from '../supabase.js';
+import { AppError } from './errorHandler.js';
 
 export interface VerifiedProfile {
   id: string;

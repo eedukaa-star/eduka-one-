@@ -9,6 +9,15 @@ export interface ServerConfig {
   allowedOrigins: string[];
 }
 
+function normalizeVercelOrigin(rawHost: string | undefined): string | undefined {
+  if (!rawHost) return undefined;
+  const host = rawHost.trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+  if (!host || host.includes('*') || /\s/.test(host) || host.includes('/')) {
+    return undefined;
+  }
+  return `https://${host}`;
+}
+
 function parseOrigins(rawValues: Array<string | undefined>): string[] {
   const origins = new Set<string>([
     'http://localhost:3000',
@@ -53,7 +62,12 @@ export const serverConfig: ServerConfig = {
   supabaseUrl: normalizeSupabaseUrl(rawSupabaseUrl),
   supabaseAnonKey: rawSupabaseAnonKey,
   supabaseServiceRoleKey: rawServiceRoleKey,
-  allowedOrigins: parseOrigins([process.env.CORS_ORIGIN, process.env.APP_URL]),
+  allowedOrigins: parseOrigins([
+    process.env.CORS_ORIGIN,
+    process.env.APP_URL,
+    normalizeVercelOrigin(process.env.VERCEL_PROJECT_PRODUCTION_URL),
+    normalizeVercelOrigin(process.env.VERCEL_URL),
+  ]),
 };
 
 export const ROLE_PRIORITY = [

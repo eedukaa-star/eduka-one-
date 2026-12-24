@@ -8,9 +8,9 @@ import {
   resolveMerchantAccess,
   sanitizeOptionalString,
   sanitizeString,
-} from '../lib/merchantHelpers.ts';
-import { requireAuth, type AuthenticatedRequest } from '../middleware/auth.ts';
-import { AppError } from '../middleware/errorHandler.ts';
+} from '../lib/merchantHelpers.js';
+import { requireAuth, type AuthenticatedRequest } from '../middleware/auth.js';
+import { AppError } from '../middleware/errorHandler.js';
 
 export const shopsRouter = Router();
 

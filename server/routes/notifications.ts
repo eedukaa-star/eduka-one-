@@ -1,6 +1,6 @@
 import { Router } from 'express';
-import { assertUuid, getDbClient, mapDbError } from '../lib/merchantHelpers.ts';
-import { requireAuth, type AuthenticatedRequest } from '../middleware/auth.ts';
+import { assertUuid, getDbClient, mapDbError } from '../lib/merchantHelpers.js';
+import { requireAuth, type AuthenticatedRequest } from '../middleware/auth.js';
 
 export const notificationsRouter = Router();
 

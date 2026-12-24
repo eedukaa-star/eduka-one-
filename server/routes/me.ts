@@ -2,7 +2,7 @@ import { Router } from 'express';
 import {
   requireAuth,
   type AuthenticatedRequest,
-} from '../middleware/auth.ts';
+} from '../middleware/auth.js';
 
 export const meRouter = Router();
 

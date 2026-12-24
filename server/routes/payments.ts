@@ -7,8 +7,8 @@ import {
   resolveMerchantAccess,
   sanitizeOptionalString,
   sanitizeString,
-} from '../lib/merchantHelpers.ts';
-import { requireAuth, requireRole, type AuthenticatedRequest } from '../middleware/auth.ts';
+} from '../lib/merchantHelpers.js';
+import { requireAuth, requireRole, type AuthenticatedRequest } from '../middleware/auth.js';
 
 export const paymentsRouter = Router();
 

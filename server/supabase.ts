@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { serverConfig } from './config.ts';
+import { serverConfig } from './config.js';
 
 export function isServerSupabaseConfigured(): boolean {
   return Boolean(serverConfig.supabaseUrl && serverConfig.supabaseAnonKey);

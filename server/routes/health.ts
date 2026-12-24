@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { isServerSupabaseConfigured, isServiceRoleConfigured } from '../supabase.ts';
+import { isServerSupabaseConfigured, isServiceRoleConfigured } from '../supabase.js';
 
 export const healthRouter = Router();
 

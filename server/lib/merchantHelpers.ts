@@ -1,8 +1,8 @@
 import crypto from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { AppError } from '../middleware/errorHandler.ts';
-import type { AuthContext } from '../middleware/auth.ts';
-import { createUserScopedClient, supabaseAdmin } from '../supabase.ts';
+import { AppError } from '../middleware/errorHandler.js';
+import type { AuthContext } from '../middleware/auth.js';
+import { createUserScopedClient, supabaseAdmin } from '../supabase.js';
 
 export const ALLOWED_STAFF_PERMISSIONS = [
   'products:read',

@@ -1,15 +1,15 @@
 import { Router } from 'express';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { serverConfig } from '../config.ts';
+import { serverConfig } from '../config.js';
 import {
   assertUuid,
   getPublicProductImageUrl,
   mapDbError,
   sanitizeOptionalString,
   sanitizeString,
-} from '../lib/merchantHelpers.ts';
-import { AppError } from '../middleware/errorHandler.ts';
-import { isServerSupabaseConfigured, supabaseAdmin } from '../supabase.ts';
+} from '../lib/merchantHelpers.js';
+import { AppError } from '../middleware/errorHandler.js';
+import { isServerSupabaseConfigured, supabaseAdmin } from '../supabase.js';
 
 export const marketplaceRouter = Router();
 
