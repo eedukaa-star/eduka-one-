@@ -58,6 +58,7 @@ export interface MarketplaceShop {
   id: string;
   merchant_id: string | null;
   is_official: boolean;
+  store_type?: 'official' | 'merchant';
   name: string;
   description: string;
   category: string;
@@ -66,7 +67,9 @@ export interface MarketplaceShop {
   cell?: string;
   address_line: string;
   phone: string | null;
+  email?: string | null;
   logo_url: string | null;
+  banner_url?: string | null;
   merchant_name?: string;
   is_open: boolean;
   is_visible: boolean;

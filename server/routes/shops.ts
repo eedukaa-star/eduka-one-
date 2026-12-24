@@ -11,6 +11,7 @@ import {
 } from '../lib/merchantHelpers.js';
 import { requireAuth, type AuthenticatedRequest } from '../middleware/auth.js';
 import { AppError } from '../middleware/errorHandler.js';
+import { extractOfficialStoreMeta } from './adminOfficialStore.js';
 
 export const shopsRouter = Router();
 
@@ -40,10 +41,18 @@ shopsRouter.get('/shops', async (req: AuthenticatedRequest, res, next) => {
     if (error) throw mapDbError(error, 'Failed to load shops.');
 
     res.json({
-      shops: (data ?? []).map((shop) => ({
-        ...shop,
-        logo_url: getPublicProductImageUrl(shop.logo_path as string | null),
-      })),
+      shops: (data ?? []).map((shop) => {
+        const meta = extractOfficialStoreMeta(shop as Record<string, unknown>);
+        return {
+          ...shop,
+          store_type: shop.is_official ? 'official' : 'merchant',
+          email: meta.email,
+          banner_path: meta.bannerPath,
+          banner_url: meta.bannerUrl,
+          opening_hours: meta.cleanHours,
+          logo_url: getPublicProductImageUrl(shop.logo_path as string | null),
+        };
+      }),
     });
   } catch (err) {
     next(err);
@@ -95,6 +104,19 @@ shopsRouter.post('/shops', async (req: AuthenticatedRequest, res, next) => {
     let isOfficial = false;
 
     if (isSuperAdmin(auth) && req.body?.isOfficial === true) {
+      const { data: existingOfficial } = await db
+        .from('shops')
+        .select('id')
+        .eq('is_official', true)
+        .limit(1)
+        .maybeSingle();
+      if (existingOfficial) {
+        throw new AppError(
+          409,
+          'OFFICIAL_STORE_EXISTS',
+          'The E-Duka Official Store already exists. Manage it from the Official Store section.'
+        );
+      }
       isOfficial = true;
       merchantId = null;
     } else if (isSuperAdmin(auth) && req.body?.merchantId) {
@@ -143,9 +165,15 @@ shopsRouter.post('/shops', async (req: AuthenticatedRequest, res, next) => {
 
     if (error) throw mapDbError(error, 'Failed to create shop.');
 
+    const createdMeta = extractOfficialStoreMeta(data as Record<string, unknown>);
     res.status(201).json({
       shop: {
         ...data,
+        store_type: data.is_official ? 'official' : 'merchant',
+        email: createdMeta.email,
+        banner_path: createdMeta.bannerPath,
+        banner_url: createdMeta.bannerUrl,
+        opening_hours: createdMeta.cleanHours,
         logo_url: getPublicProductImageUrl(data.logo_path as string | null),
       },
     });
@@ -233,9 +261,15 @@ shopsRouter.patch('/shops/:id', async (req: AuthenticatedRequest, res, next) => 
 
     if (error) throw mapDbError(error, 'Failed to update shop.');
 
+    const updatedMeta = extractOfficialStoreMeta(data as Record<string, unknown>);
     res.json({
       shop: {
         ...data,
+        store_type: data.is_official ? 'official' : 'merchant',
+        email: updatedMeta.email,
+        banner_path: updatedMeta.bannerPath,
+        banner_url: updatedMeta.bannerUrl,
+        opening_hours: updatedMeta.cleanHours,
         logo_url: getPublicProductImageUrl(data.logo_path as string | null),
       },
     });

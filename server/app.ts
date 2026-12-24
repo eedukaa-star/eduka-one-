@@ -2,6 +2,7 @@ import express, { type Express, type NextFunction, type Request, type Response }
 import { serverConfig } from './config.js';
 import { AppError, errorHandler } from './middleware/errorHandler.js';
 import { adminMerchantsRouter } from './routes/adminMerchants.js';
+import { adminOfficialStoreRouter } from './routes/adminOfficialStore.js';
 import { customerRouter } from './routes/customer.js';
 import { customersReportsRouter } from './routes/customersAndReports.js';
 import { debtsRouter } from './routes/debts.js';
@@ -75,6 +76,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
   app.use('/api', customerRouter);
   app.use('/api', merchantsRouter);
   app.use('/api', adminMerchantsRouter);
+  app.use('/api', adminOfficialStoreRouter);
   app.use('/api', shopsRouter);
   app.use('/api', staffRouter);
   app.use('/api', productsRouter);

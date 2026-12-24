@@ -69,6 +69,7 @@ export function getMarketplaceHome() {
     popularProducts: MarketplaceProduct[];
     recentProducts: MarketplaceProduct[];
     officialProducts: MarketplaceProduct[];
+    officialStore?: MarketplaceShop | null;
     shops: MarketplaceShop[];
     totalProducts: number;
   }>('/api/marketplace/home');

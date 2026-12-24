@@ -76,7 +76,7 @@ uploadsRouter.post(
       } else if (target === 'profile_avatar') {
         bucket = 'eduka-products';
         folderPrefix = `avatars/${auth.userId}`;
-      } else if (target === 'product_image' || target === 'shop_logo') {
+      } else if (target === 'product_image' || target === 'shop_logo' || target === 'shop_banner') {
         bucket = 'eduka-products';
         if (isSuperAdmin(auth) && !req.body?.merchantId) {
           folderPrefix = 'official-store';
@@ -84,7 +84,7 @@ uploadsRouter.post(
           const access = resolveMerchantAccess(auth, req.body?.merchantId, {
             requireApproved: true,
             requirePermission: target === 'product_image' ? 'products:write' : undefined,
-            requireOwner: target === 'shop_logo',
+            requireOwner: target === 'shop_logo' || target === 'shop_banner',
           });
           folderPrefix = access.merchantId;
         }

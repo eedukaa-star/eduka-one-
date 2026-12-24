@@ -11,6 +11,7 @@ import {
 } from '../lib/merchantHelpers.js';
 import { AppError } from '../middleware/errorHandler.js';
 import { isServerSupabaseConfigured, supabaseAdmin } from '../supabase.js';
+import { extractOfficialStoreMeta } from './adminOfficialStore.js';
 
 export const marketplaceRouter = Router();
 
@@ -44,6 +45,7 @@ interface ShopMeta {
   logo_path: string | null;
   description: string;
   category: string;
+  opening_hours?: Record<string, unknown>;
 }
 
 interface MerchantMeta {
@@ -299,7 +301,7 @@ marketplaceRouter.get('/marketplace/home', async (_req, res, next) => {
         .limit(120),
       client
         .from('shops')
-        .select('id, merchant_id, is_official, name, description, category, district, sector, address_line, phone, logo_path, is_open, is_visible, is_active')
+        .select('id, merchant_id, is_official, name, description, category, district, sector, cell, address_line, phone, logo_path, opening_hours, is_open, is_visible, is_active')
         .eq('is_active', true)
         .eq('is_visible', true),
       client
@@ -350,25 +352,51 @@ marketplaceRouter.get('/marketplace/home', async (_req, res, next) => {
       units_sold: soldCounts.get(p.id) ?? 0,
     }));
 
-    const officialProducts = withPopularity.filter((p) => p.owner_type === 'official_store').slice(0, 8);
-    const featuredProducts = withPopularity
-      .filter((p) => p.stock_quantity > 0 && (p.compare_at_price_rwf && p.compare_at_price_rwf > p.price_rwf || p.owner_type === 'official_store'))
-      .slice(0, 8);
-    const fallbackFeatured = featuredProducts.length > 0 ? featuredProducts : withPopularity.filter((p) => p.stock_quantity > 0).slice(0, 8);
-    const popularProducts = [...withPopularity]
-      .sort((a, b) => b.units_sold - a.units_sold || b.review_count - a.review_count)
-      .slice(0, 8);
-    const recentProducts = withPopularity.slice(0, 8);
-
     const visibleShops = ((shopsRes.data ?? []) as ShopMeta[])
       .filter((s) => s.is_official || (s.merchant_id && approvedIds.has(String(s.merchant_id))))
-      .map((s) => ({
-        ...s,
-        logo_url: getPublicProductImageUrl(s.logo_path),
-        merchant_name: s.is_official
-          ? 'E-Duka Official Store'
-          : approvedMerchantMap.get(String(s.merchant_id))?.business_name ?? s.name,
-      }));
+      .map((s) => {
+        const meta = extractOfficialStoreMeta(s as unknown as Record<string, unknown>);
+        const productCount = enriched.filter((p) => p.shop_id === s.id).length;
+        return {
+          ...s,
+          store_type: (s.is_official ? 'official' : 'merchant') as 'official' | 'merchant',
+          email: meta.email,
+          banner_url: meta.bannerUrl,
+          opening_hours: meta.cleanHours,
+          logo_url: getPublicProductImageUrl(s.logo_path),
+          merchant_name: s.is_official
+            ? 'E-Duka Official Store'
+            : approvedMerchantMap.get(String(s.merchant_id))?.business_name ?? s.name,
+          product_count: productCount,
+        };
+      });
+
+    const officialStore = visibleShops.find((s) => s.is_official) ?? null;
+
+    const officialProducts = officialStore
+      ? withPopularity
+          .filter((p) => p.owner_type === 'official_store' && p.shop_id === officialStore.id)
+          .slice(0, 8)
+      : [];
+    const visibleCatalog = withPopularity.filter(
+      (p) => p.owner_type !== 'official_store' || (officialStore && p.shop_id === officialStore.id)
+    );
+    const featuredProducts = visibleCatalog
+      .filter(
+        (p) =>
+          p.stock_quantity > 0 &&
+          ((p.compare_at_price_rwf && p.compare_at_price_rwf > p.price_rwf) ||
+            p.owner_type === 'official_store')
+      )
+      .slice(0, 8);
+    const fallbackFeatured =
+      featuredProducts.length > 0
+        ? featuredProducts
+        : visibleCatalog.filter((p) => p.stock_quantity > 0).slice(0, 8);
+    const popularProducts = [...visibleCatalog]
+      .sort((a, b) => b.units_sold - a.units_sold || b.review_count - a.review_count)
+      .slice(0, 8);
+    const recentProducts = visibleCatalog.slice(0, 8);
 
     res.json({
       categories: catRes.data ?? [],
@@ -376,8 +404,9 @@ marketplaceRouter.get('/marketplace/home', async (_req, res, next) => {
       popularProducts,
       recentProducts,
       officialProducts,
+      officialStore,
       shops: visibleShops.slice(0, 12),
-      totalProducts: enriched.length,
+      totalProducts: visibleCatalog.length,
     });
   } catch (err) {
     next(err);
@@ -611,8 +640,13 @@ marketplaceRouter.get('/marketplace/shops', async (req, res, next) => {
       .filter((s) => s.is_official || (s.merchant_id && merMap.has(String(s.merchant_id))))
       .map((s) => {
         const merchant = s.merchant_id ? merMap.get(String(s.merchant_id)) ?? null : null;
+        const meta = extractOfficialStoreMeta(s as unknown as Record<string, unknown>);
         return {
           ...s,
+          store_type: (s.is_official ? 'official' : 'merchant') as 'official' | 'merchant',
+          email: meta.email,
+          banner_url: meta.bannerUrl,
+          opening_hours: meta.cleanHours,
           logo_url: getPublicProductImageUrl(s.logo_path ?? merchant?.logo_path ?? null),
           merchant_name: s.is_official
             ? 'E-Duka Official Store'
@@ -680,9 +714,14 @@ marketplaceRouter.get('/marketplace/shops/:id', async (req, res, next) => {
 
     const products = await enrichProducts(client, (prodRows ?? []) as Array<Record<string, unknown>>);
 
+    const shopMeta = extractOfficialStoreMeta(shop as Record<string, unknown>);
     res.json({
       shop: {
         ...shop,
+        store_type: shop.is_official ? 'official' : 'merchant',
+        email: shopMeta.email,
+        banner_url: shopMeta.bannerUrl,
+        opening_hours: shopMeta.cleanHours,
         logo_url: getPublicProductImageUrl(shop.logo_path as string | null),
       },
       merchant,

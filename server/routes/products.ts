@@ -396,6 +396,14 @@ productsRouter.patch('/products/:id', async (req: AuthenticatedRequest, res, nex
         .eq('id', nextShopId)
         .maybeSingle();
       if (!nextShop) throw new AppError(404, 'SHOP_NOT_FOUND', 'Shop not found.');
+      const isOfficialProduct = existing.owner_type === 'official_store';
+      if (Boolean(nextShop.is_official) !== isOfficialProduct) {
+        throw new AppError(
+          400,
+          'OWNER_TYPE_MISMATCH',
+          'Official store products and merchant products must stay in their own store type.'
+        );
+      }
       if (!isSuperAdmin(auth) && String(nextShop.merchant_id) !== String(existing.merchant_id)) {
         throw new AppError(403, 'FORBIDDEN', 'Cannot move a product to another merchant shop.');
       }

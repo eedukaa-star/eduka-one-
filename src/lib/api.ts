@@ -15,6 +15,7 @@ import type {
   MerchantStaffRecord,
   MerchantStatus,
   NotificationRecord,
+  OfficialStoreStats,
   OrderItemRecord,
   OrderRecord,
   OrderStatus,
@@ -140,7 +141,13 @@ export async function fetchVerifiedAccount(
 // Uploads
 // ============================================================================
 
-export type UploadTarget = 'merchant_logo' | 'merchant_doc' | 'shop_logo' | 'product_image' | 'profile_avatar';
+export type UploadTarget =
+  | 'merchant_logo'
+  | 'merchant_doc'
+  | 'shop_logo'
+  | 'shop_banner'
+  | 'product_image'
+  | 'profile_avatar';
 
 export interface UploadedAsset {
   bucket: string;
@@ -1028,3 +1035,156 @@ export async function markAllNotificationsRead(
 ): Promise<ApiResult<{ ok: boolean }>> {
   return apiRequest('/api/notifications/read-all', accessToken, { method: 'POST' });
 }
+
+// ============================================================================
+// Super Admin E-Duka Official Store Management
+// ============================================================================
+
+export interface OfficialStoreInput {
+  name: string;
+  description: string;
+  phone?: string;
+  email?: string;
+  district: string;
+  sector?: string;
+  cell?: string;
+  addressLine: string;
+  category?: string;
+  logoPath?: string | null;
+  bannerPath?: string | null;
+  latitude?: string | number | null;
+  longitude?: string | number | null;
+  openingHours?: {
+    days?: string[];
+    open?: string;
+    close?: string;
+    note?: string;
+  };
+  isOpen?: boolean;
+  isVisible?: boolean;
+  isActive?: boolean;
+}
+
+export interface OfficialProductInput {
+  name: string;
+  sku?: string;
+  description: string;
+  categoryId?: string | null;
+  priceRwf: number;
+  compareAtPriceRwf?: number | null;
+  costPriceRwf?: number | null;
+  specifications?: Record<string, string>;
+  stockQuantity: number;
+  lowStockThreshold?: number;
+  isActive?: boolean;
+  isArchived?: boolean;
+  imagePath?: string;
+}
+
+export async function adminGetOfficialStore(
+  accessToken: string
+): Promise<
+  ApiResult<{
+    store: ShopRecord | null;
+    stats: OfficialStoreStats;
+    schemaFieldsReady: boolean;
+  }>
+> {
+  return apiRequest('/api/admin/official-store', accessToken, { method: 'GET' });
+}
+
+export async function adminCreateOfficialStore(
+  accessToken: string,
+  payload: OfficialStoreInput
+): Promise<ApiResult<{ store: ShopRecord; schemaFieldsReady: boolean }>> {
+  return apiRequest('/api/admin/official-store', accessToken, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function adminUpdateOfficialStore(
+  accessToken: string,
+  payload: Partial<OfficialStoreInput>
+): Promise<ApiResult<{ store: ShopRecord; schemaFieldsReady: boolean }>> {
+  return apiRequest('/api/admin/official-store', accessToken, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function adminListOfficialProducts(
+  accessToken: string,
+  params?: {
+    search?: string;
+    categoryId?: string;
+    stockState?: 'all' | 'in_stock' | 'low' | 'out';
+    includeArchived?: boolean;
+  }
+): Promise<ApiResult<{ products: ProductRecord[] }>> {
+  const query = new URLSearchParams();
+  if (params?.search?.trim()) query.set('search', params.search.trim());
+  if (params?.categoryId) query.set('categoryId', params.categoryId);
+  if (params?.stockState && params.stockState !== 'all') query.set('stockState', params.stockState);
+  if (params?.includeArchived) query.set('includeArchived', 'true');
+  const qs = query.toString() ? `?${query.toString()}` : '';
+  return apiRequest(`/api/admin/official-store/products${qs}`, accessToken, { method: 'GET' });
+}
+
+export async function adminCreateOfficialProduct(
+  accessToken: string,
+  payload: OfficialProductInput
+): Promise<ApiResult<{ product: ProductRecord }>> {
+  return apiRequest('/api/admin/official-store/products', accessToken, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function adminUpdateOfficialProduct(
+  accessToken: string,
+  productId: string,
+  payload: Partial<OfficialProductInput>
+): Promise<ApiResult<{ product: ProductRecord }>> {
+  return apiRequest(`/api/admin/official-store/products/${encodeURIComponent(productId)}`, accessToken, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function adminArchiveOfficialProduct(
+  accessToken: string,
+  productId: string,
+  archived: boolean
+): Promise<ApiResult<{ product: ProductRecord }>> {
+  return apiRequest(
+    `/api/admin/official-store/products/${encodeURIComponent(productId)}/archive`,
+    accessToken,
+    {
+      method: 'POST',
+      body: JSON.stringify({ archived }),
+    }
+  );
+}
+
+export async function adminDeleteOfficialProductImage(
+  accessToken: string,
+  productId: string,
+  imageId: string
+): Promise<ApiResult<{ ok: boolean }>> {
+  return apiRequest(
+    `/api/admin/official-store/products/${encodeURIComponent(productId)}/images/${encodeURIComponent(imageId)}`,
+    accessToken,
+    { method: 'DELETE' }
+  );
+}
+
+export async function adminDeleteOfficialProduct(
+  accessToken: string,
+  productId: string
+): Promise<ApiResult<{ ok: boolean }>> {
+  return apiRequest(`/api/admin/official-store/products/${encodeURIComponent(productId)}`, accessToken, {
+    method: 'DELETE',
+  });
+}
+

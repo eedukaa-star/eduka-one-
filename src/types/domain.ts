@@ -181,6 +181,7 @@ export interface ShopRecord {
   id: string;
   merchant_id: string | null;
   is_official: boolean;
+  store_type?: 'official' | 'merchant';
   name: string;
   description: string;
   district: string;
@@ -188,8 +189,11 @@ export interface ShopRecord {
   cell: string;
   address_line: string;
   phone: string | null;
+  email?: string | null;
   logo_path: string | null;
   logo_url?: string | null;
+  banner_path?: string | null;
+  banner_url?: string | null;
   latitude: number | null;
   longitude: number | null;
   category?: string;
@@ -204,6 +208,14 @@ export interface ShopRecord {
   is_active: boolean;
   created_at: string;
   updated_at: string;
+}
+
+export interface OfficialStoreStats {
+  totalProducts: number;
+  activeProducts: number;
+  archivedProducts: number;
+  outOfStockProducts: number;
+  lowStockProducts: number;
 }
 
 export interface MerchantStaffRecord {

@@ -132,6 +132,8 @@ export function MarketplaceView({ mode }: MarketplaceViewProps) {
   const [featured, setFeatured] = useState<MarketplaceProduct[]>([]);
   const [popular, setPopular] = useState<MarketplaceProduct[]>([]);
   const [recent, setRecent] = useState<MarketplaceProduct[]>([]);
+  const [officialStore, setOfficialStore] = useState<MarketplaceShop | null>(null);
+  const [officialProducts, setOfficialProducts] = useState<MarketplaceProduct[]>([]);
   const [shops, setShops] = useState<MarketplaceShop[]>([]);
   const [products, setProducts] = useState<MarketplaceProduct[]>([]);
   const [loading, setLoading] = useState(true);
@@ -286,6 +288,8 @@ export function MarketplaceView({ mode }: MarketplaceViewProps) {
       setFeatured(homeRes.data.featuredProducts ?? []);
       setPopular(homeRes.data.popularProducts ?? []);
       setRecent(homeRes.data.recentProducts ?? []);
+      setOfficialStore(homeRes.data.officialStore ?? null);
+      setOfficialProducts(homeRes.data.officialProducts ?? []);
       setShops(homeRes.data.shops ?? []);
     }
     if (productsRes.data) {
@@ -1290,6 +1294,63 @@ export function MarketplaceView({ mode }: MarketplaceViewProps) {
         </div>
       )}
 
+      {/* Official Store Banner Header when viewing /official-store */}
+      {mode === 'official_store' && officialStore && (
+        <Card padding="none" className="overflow-hidden">
+          <div className="relative h-36 w-full bg-gradient-to-r from-[#0D6E52] to-[#0A533E] sm:h-44">
+            {officialStore.banner_url && (
+              <img
+                src={officialStore.banner_url}
+                alt={`${officialStore.name} banner`}
+                className="h-full w-full object-cover"
+              />
+            )}
+            <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-black/20 to-transparent" />
+            <div className="absolute inset-x-0 bottom-0 flex items-end gap-3.5 p-4 sm:p-5">
+              {officialStore.logo_url ? (
+                <img
+                  src={officialStore.logo_url}
+                  alt={officialStore.name}
+                  className="h-14 w-14 shrink-0 rounded-xl border-2 border-white bg-white object-cover shadow-sm"
+                />
+              ) : (
+                <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl border-2 border-white bg-white text-[#0D6E52] shadow-sm">
+                  <BadgeCheck className="h-7 w-7" />
+                </div>
+              )}
+              <div className="min-w-0 text-white">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="truncate text-lg font-semibold">{officialStore.name}</h2>
+                  <span className="inline-flex items-center gap-1 rounded-md bg-white/20 px-2 py-0.5 text-[11px] font-medium backdrop-blur-sm">
+                    <BadgeCheck className="h-3 w-3" />
+                    Official Store
+                  </span>
+                </div>
+                {officialStore.description && (
+                  <p className="mt-0.5 line-clamp-1 text-xs text-white/90">
+                    {officialStore.description}
+                  </p>
+                )}
+              </div>
+            </div>
+          </div>
+          {(officialStore.district || officialStore.phone || officialStore.email) && (
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 border-t border-[#E5E7EB] px-4 py-2.5 text-xs text-[#4B5563] dark:border-[#272A30] dark:text-[#9CA3AF]">
+              {officialStore.district && (
+                <span className="inline-flex items-center gap-1.5">
+                  <MapPin className="h-3.5 w-3.5 text-[#0D6E52] dark:text-[#2CA580]" />
+                  {[officialStore.address_line, officialStore.sector, officialStore.district]
+                    .filter(Boolean)
+                    .join(', ')}
+                </span>
+              )}
+              {officialStore.phone && <span>{officialStore.phone}</span>}
+              {officialStore.email && <span>{officialStore.email}</span>}
+            </div>
+          )}
+        </Card>
+      )}
+
       {/* Search & Filter Toolbar */}
       <Card padding="sm">
         <form
@@ -1451,6 +1512,70 @@ export function MarketplaceView({ mode }: MarketplaceViewProps) {
         </div>
       ) : (
         <>
+          {/* Dedicated E-Duka Official Store Section */}
+          {!hasActiveFilters &&
+            mode === 'marketplace' &&
+            (officialStore || officialProducts.length > 0) && (
+              <section className="space-y-3 rounded-2xl border border-[#0D6E52]/25 bg-[#0D6E52]/[0.03] p-4 sm:p-5 dark:border-[#2CA580]/30 dark:bg-[#2CA580]/[0.05]">
+                {officialStore?.banner_url && (
+                  <div className="relative h-32 w-full overflow-hidden rounded-xl border border-[#E5E7EB] sm:h-40 dark:border-[#272A30]">
+                    <img
+                      src={officialStore.banner_url}
+                      alt={`${officialStore.name} banner`}
+                      className="h-full w-full object-cover"
+                    />
+                  </div>
+                )}
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex items-center gap-3">
+                    {officialStore?.logo_url ? (
+                      <img
+                        src={officialStore.logo_url}
+                        alt={officialStore.name}
+                        className="h-11 w-11 shrink-0 rounded-xl border border-[#E5E7EB] bg-white object-cover dark:border-[#272A30]"
+                      />
+                    ) : (
+                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#0D6E52] text-white dark:bg-[#2CA580] dark:text-[#0F1114]">
+                        <BadgeCheck className="h-6 w-6" />
+                      </div>
+                    )}
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h2 className="text-base font-semibold text-[#111827] dark:text-[#F3F4F6]">
+                          {officialStore?.name ?? t('cust.official.title')}
+                        </h2>
+                        <span className="inline-flex items-center gap-1 rounded-md border border-[#0D6E52]/30 bg-[#0D6E52]/10 px-2 py-0.5 text-[11px] font-medium text-[#0D6E52] dark:border-[#2CA580]/40 dark:bg-[#2CA580]/15 dark:text-[#2CA580]">
+                          <BadgeCheck className="h-3 w-3" />
+                          Official Store
+                        </span>
+                      </div>
+                      <p className="text-xs text-[#4B5563] dark:text-[#9CA3AF]">
+                        {officialStore?.description ||
+                          'Direct products owned and fulfilled by E-Duka.'}
+                      </p>
+                    </div>
+                  </div>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => setActiveRoute('official_store')}
+                  >
+                    Visit Official Store
+                  </Button>
+                </div>
+
+                {officialProducts.length > 0 ? (
+                  <div className="grid grid-cols-1 gap-4 pt-1 sm:grid-cols-2 lg:grid-cols-4">
+                    {officialProducts.slice(0, 4).map(renderProductCard)}
+                  </div>
+                ) : (
+                  <p className="text-xs text-[#6B7280] dark:text-[#9CA3AF]">
+                    No official products published yet. Check back soon.
+                  </p>
+                )}
+              </section>
+            )}
+
           {/* Home Highlights when no filters applied */}
           {!hasActiveFilters && mode === 'marketplace' && featured.length > 0 && (
             <section className="space-y-3">

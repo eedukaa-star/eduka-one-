@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   AlertCircle,
+  BadgeCheck,
   Image as ImageIcon,
   MapPin,
   Plus,
   RefreshCw,
+  Store,
   Upload,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
@@ -14,6 +16,7 @@ import { Button } from '../ui/Button';
 import { DataTable, type DataTableColumn } from '../ui/DataTable';
 import { Dialog } from '../ui/Dialog';
 import { PageHeader } from '../ui/PageHeader';
+import { AdminOfficialStoreSection } from './AdminOfficialStoreSection';
 
 const INPUT_CLASS =
   'h-10 w-full rounded-lg border border-[#E5E7EB] bg-white px-3 text-sm text-[#111827] placeholder:text-[#9CA3AF] focus:border-[#0D6E52] focus:outline-none dark:border-[#272A30] dark:bg-[#131416] dark:text-[#F3F4F6] dark:focus:border-[#2CA580]';
@@ -21,8 +24,10 @@ const INPUT_CLASS =
 export function MerchantShopsView() {
   const { authSession, activeRole, activeMerchantId, isApprovedMerchantOwner, t } = useApp();
   const accessToken = authSession?.access_token ?? '';
-  const canWrite = activeRole === 'super_admin' || isApprovedMerchantOwner;
+  const isSuperAdmin = activeRole === 'super_admin';
+  const canWrite = isSuperAdmin || isApprovedMerchantOwner;
 
+  const [adminTab, setAdminTab] = useState<'official' | 'merchants'>('official');
   const [shops, setShops] = useState<ShopRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -67,10 +72,11 @@ export function MerchantShopsView() {
       setError(res.error);
       setShops([]);
     } else {
-      setShops(res.data?.shops ?? []);
+      const all = res.data?.shops ?? [];
+      setShops(isSuperAdmin ? all.filter((s) => !s.is_official) : all);
     }
     setLoading(false);
-  }, [accessToken, activeRole, activeMerchantId]);
+  }, [accessToken, activeRole, activeMerchantId, isSuperAdmin]);
 
   useEffect(() => {
     void loadShops();
@@ -94,7 +100,7 @@ export function MerchantShopsView() {
     setIsOpen(true);
     setIsVisible(true);
     setIsActive(true);
-    setIsOfficial(activeRole === 'super_admin');
+    setIsOfficial(false);
     setLogoPath(null);
     setLogoPreview(null);
     setFormError(null);
@@ -301,41 +307,94 @@ export function MerchantShopsView() {
     <div className="space-y-6">
       <PageHeader
         title={t('shops.title')}
-        description={t('shops.desc')}
+        description={
+          isSuperAdmin
+            ? 'Manage the platform-owned E-Duka Official Store and oversee merchant shops separately.'
+            : t('shops.desc')
+        }
         actions={
-          <>
-            <Button variant="secondary" size="sm" onClick={() => void loadShops()} disabled={loading}>
-              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-              {t('common.refresh')}
-            </Button>
-            {canWrite && (
-              <Button variant="primary" size="sm" onClick={openCreate}>
-                <Plus className="h-4 w-4" />
-                {t('shops.add')}
+          !isSuperAdmin || adminTab === 'merchants' ? (
+            <>
+              <Button variant="secondary" size="sm" onClick={() => void loadShops()} disabled={loading}>
+                <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+                {t('common.refresh')}
               </Button>
-            )}
-          </>
+              {canWrite && !isSuperAdmin && (
+                <Button variant="primary" size="sm" onClick={openCreate}>
+                  <Plus className="h-4 w-4" />
+                  {t('shops.add')}
+                </Button>
+              )}
+            </>
+          ) : undefined
         }
       />
 
-      {error && (
-        <div className="flex items-start gap-3 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-sm text-[#B91C1C] dark:border-[#7F1D1D] dark:bg-[#2A1515] dark:text-[#FCA5A5]">
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-          <p>{error}</p>
+      {isSuperAdmin && (
+        <div
+          role="tablist"
+          aria-label="Shop management sections"
+          className="inline-flex rounded-xl border border-[#E5E7EB] bg-[#F7F7F8] p-1 dark:border-[#272A30] dark:bg-[#131416]"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={adminTab === 'official'}
+            onClick={() => setAdminTab('official')}
+            className={`inline-flex cursor-pointer items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-medium transition-colors ${
+              adminTab === 'official'
+                ? 'bg-white text-[#0D6E52] shadow-sm dark:bg-[#181A1D] dark:text-[#2CA580]'
+                : 'text-[#6B7280] hover:text-[#111827] dark:text-[#9CA3AF] dark:hover:text-[#F3F4F6]'
+            }`}
+          >
+            <BadgeCheck className="h-3.5 w-3.5" />
+            Official Store
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={adminTab === 'merchants'}
+            onClick={() => setAdminTab('merchants')}
+            className={`inline-flex cursor-pointer items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-medium transition-colors ${
+              adminTab === 'merchants'
+                ? 'bg-white text-[#111827] shadow-sm dark:bg-[#181A1D] dark:text-[#F3F4F6]'
+                : 'text-[#6B7280] hover:text-[#111827] dark:text-[#9CA3AF] dark:hover:text-[#F3F4F6]'
+            }`}
+          >
+            <Store className="h-3.5 w-3.5" />
+            Merchant Shops
+          </button>
         </div>
       )}
 
-      <DataTable
-        columns={columns}
-        rows={shops}
-        rowKey={(row) => row.id}
-        loading={loading}
-        emptyIcon={<MapPin className="h-5 w-5" />}
-        emptyTitle={t('shops.emptyTitle')}
-        emptyDescription={t('shops.emptyBody')}
-        emptyActionLabel={canWrite ? t('shops.add') : undefined}
-        onEmptyAction={canWrite ? openCreate : undefined}
-      />
+      {isSuperAdmin && adminTab === 'official' ? (
+        <AdminOfficialStoreSection />
+      ) : (
+        <>
+          {error && (
+            <div className="flex items-start gap-3 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-sm text-[#B91C1C] dark:border-[#7F1D1D] dark:bg-[#2A1515] dark:text-[#FCA5A5]">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <p>{error}</p>
+            </div>
+          )}
+
+          <DataTable
+            columns={columns}
+            rows={shops}
+            rowKey={(row) => row.id}
+            loading={loading}
+            emptyIcon={<MapPin className="h-5 w-5" />}
+            emptyTitle={isSuperAdmin ? 'No merchant shops yet' : t('shops.emptyTitle')}
+            emptyDescription={
+              isSuperAdmin
+                ? 'Approved merchant shops will appear here, separate from the E-Duka Official Store.'
+                : t('shops.emptyBody')
+            }
+            emptyActionLabel={canWrite && !isSuperAdmin ? t('shops.add') : undefined}
+            onEmptyAction={canWrite && !isSuperAdmin ? openCreate : undefined}
+          />
+        </>
+      )}
 
       <Dialog
         open={dialogOpen}
