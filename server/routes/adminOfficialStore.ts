@@ -11,6 +11,14 @@ import {
   slugify,
 } from '../lib/merchantHelpers.js';
 import {
+  detectPaymentColumnsOnShops,
+  extractShopPaymentDetails,
+  isMissingPaymentColumnError,
+  sanitizePaymentCode,
+  sanitizePaymentPhone,
+  stripInternalOpeningHoursMeta,
+} from '../lib/paymentRouting.js';
+import {
   requireAuth,
   requireRole,
   type AuthenticatedRequest,
@@ -60,10 +68,7 @@ export function extractOfficialStoreMeta(row: Record<string, unknown>) {
     (typeof row.email === 'string' && row.email.trim() ? row.email.trim() : null) ??
     (typeof meta.email === 'string' && meta.email.trim() ? meta.email.trim() : null);
 
-  const cleanHours: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(rawHours)) {
-    if (k !== '_official_meta') cleanHours[k] = v;
-  }
+  const cleanHours = stripInternalOpeningHoursMeta(rawHours);
 
   return {
     bannerPath,
@@ -73,8 +78,35 @@ export function extractOfficialStoreMeta(row: Record<string, unknown>) {
   };
 }
 
+function composeOfficialOpeningHours(
+  cleanHours: Record<string, unknown>,
+  officialMeta: { banner_path: string | null; email: string | null } | null,
+  paymentMeta: {
+    mtn_momo_phone: string | null;
+    mtn_momo_code: string | null;
+    airtel_money_phone: string | null;
+    airtel_money_code: string | null;
+  } | null
+): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...cleanHours };
+  if (officialMeta && (officialMeta.banner_path || officialMeta.email)) {
+    out._official_meta = officialMeta;
+  }
+  if (
+    paymentMeta &&
+    (paymentMeta.mtn_momo_phone ||
+      paymentMeta.mtn_momo_code ||
+      paymentMeta.airtel_money_phone ||
+      paymentMeta.airtel_money_code)
+  ) {
+    out._payment_details = paymentMeta;
+  }
+  return out;
+}
+
 function serializeOfficialStore(row: Record<string, unknown>) {
   const { bannerPath, bannerUrl, email, cleanHours } = extractOfficialStoreMeta(row);
+  const pay = extractShopPaymentDetails(row);
   return {
     ...row,
     merchant_id: null,
@@ -85,6 +117,10 @@ function serializeOfficialStore(row: Record<string, unknown>) {
     banner_url: bannerUrl,
     logo_url: getPublicProductImageUrl(row.logo_path as string | null),
     opening_hours: cleanHours,
+    mtn_momo_phone: pay.mtnMomoPhone,
+    mtn_momo_code: pay.mtnMomoCode,
+    airtel_money_phone: pay.airtelMoneyPhone,
+    airtel_money_code: pay.airtelMoneyCode,
   };
 }
 
@@ -146,9 +182,10 @@ async function findOfficialStore(db: ReturnType<typeof getDbClient>) {
 adminOfficialStoreRouter.get('/admin/official-store', async (req: AuthenticatedRequest, res, next) => {
   try {
     const db = getDbClient(req.auth!);
-    const [storeRow, schemaFieldsReady, prodStatsRes] = await Promise.all([
+    const [storeRow, schemaFieldsReady, paymentFieldsReady, prodStatsRes] = await Promise.all([
       findOfficialStore(db),
       detectExtendedShopColumns(db),
+      detectPaymentColumnsOnShops(db),
       db
         .from('products')
         .select('id, is_active, is_archived, stock_quantity, low_stock_threshold')
@@ -187,6 +224,7 @@ adminOfficialStoreRouter.get('/admin/official-store', async (req: AuthenticatedR
       store: storeRow ? serializeOfficialStore(storeRow) : null,
       stats,
       schemaFieldsReady,
+      paymentFieldsReady,
     });
   } catch (err) {
     next(err);
@@ -271,29 +309,68 @@ adminOfficialStoreRouter.post('/admin/official-store', async (req: Authenticated
       opening_hours: openingHours,
     };
 
-    const hasExtendedCols = await detectExtendedShopColumns(db);
+    const mtnMomoPhone = sanitizePaymentPhone(req.body?.mtnMomoPhone, 'MTN MoMo payment phone number');
+    const mtnMomoCode = sanitizePaymentCode(req.body?.mtnMomoCode, 'MTN MoMo merchant/payment code');
+    const airtelMoneyPhone = sanitizePaymentPhone(
+      req.body?.airtelMoneyPhone,
+      'Airtel Money payment phone number'
+    );
+    const airtelMoneyCode = sanitizePaymentCode(
+      req.body?.airtelMoneyCode,
+      'Airtel Money merchant/payment code'
+    );
+    const paymentMeta = {
+      mtn_momo_phone: mtnMomoPhone,
+      mtn_momo_code: mtnMomoCode,
+      airtel_money_phone: airtelMoneyPhone,
+      airtel_money_code: airtelMoneyCode,
+    };
+    const officialMeta = { banner_path: bannerPath, email };
+
+    const [hasExtendedCols, hasPaymentCols] = await Promise.all([
+      detectExtendedShopColumns(db),
+      detectPaymentColumnsOnShops(db),
+    ]);
     let schemaFieldsReady = hasExtendedCols;
+    let paymentFieldsReady = hasPaymentCols;
 
     if (hasExtendedCols) {
       basePayload.banner_path = bannerPath;
       basePayload.email = email;
-    } else if (bannerPath || email) {
-      basePayload.opening_hours = {
-        ...openingHours,
-        _official_meta: { banner_path: bannerPath, email },
-      };
     }
+    if (hasPaymentCols) {
+      Object.assign(basePayload, paymentMeta);
+    }
+    basePayload.opening_hours = composeOfficialOpeningHours(
+      openingHours,
+      hasExtendedCols ? null : officialMeta,
+      hasPaymentCols ? null : paymentMeta
+    );
 
     let insertRes = await db.from('shops').insert(basePayload).select('*').single();
 
-    if (insertRes.error && hasExtendedCols && isMissingColumnError(insertRes.error)) {
-      schemaFieldsReady = false;
-      delete basePayload.banner_path;
-      delete basePayload.email;
-      basePayload.opening_hours = {
-        ...openingHours,
-        ...(bannerPath || email ? { _official_meta: { banner_path: bannerPath, email } } : {}),
-      };
+    if (
+      insertRes.error &&
+      ((hasExtendedCols && isMissingColumnError(insertRes.error)) ||
+        (hasPaymentCols && isMissingPaymentColumnError(insertRes.error)))
+    ) {
+      if (isMissingColumnError(insertRes.error)) schemaFieldsReady = false;
+      if (isMissingPaymentColumnError(insertRes.error)) paymentFieldsReady = false;
+      if (!schemaFieldsReady) {
+        delete basePayload.banner_path;
+        delete basePayload.email;
+      }
+      if (!paymentFieldsReady) {
+        delete basePayload.mtn_momo_phone;
+        delete basePayload.mtn_momo_code;
+        delete basePayload.airtel_money_phone;
+        delete basePayload.airtel_money_code;
+      }
+      basePayload.opening_hours = composeOfficialOpeningHours(
+        openingHours,
+        schemaFieldsReady ? null : officialMeta,
+        paymentFieldsReady ? null : paymentMeta
+      );
       insertRes = await db.from('shops').insert(basePayload).select('*').single();
     }
 
@@ -321,6 +398,7 @@ adminOfficialStoreRouter.post('/admin/official-store', async (req: Authenticated
     res.status(201).json({
       store: serializeOfficialStore(created),
       schemaFieldsReady,
+      paymentFieldsReady,
     });
   } catch (err) {
     next(err);
@@ -418,21 +496,49 @@ adminOfficialStoreRouter.patch('/admin/official-store', async (req: Authenticate
         ? sanitizeOpeningHoursInput(req.body.openingHours)
         : currentMeta.cleanHours;
 
-    const hasExtendedCols = await detectExtendedShopColumns(db);
+    const currentPay = extractShopPaymentDetails(existing);
+    const nextPayMeta = {
+      mtn_momo_phone:
+        req.body?.mtnMomoPhone !== undefined
+          ? sanitizePaymentPhone(req.body.mtnMomoPhone, 'MTN MoMo payment phone number')
+          : currentPay.mtnMomoPhone,
+      mtn_momo_code:
+        req.body?.mtnMomoCode !== undefined
+          ? sanitizePaymentCode(req.body.mtnMomoCode, 'MTN MoMo merchant/payment code')
+          : currentPay.mtnMomoCode,
+      airtel_money_phone:
+        req.body?.airtelMoneyPhone !== undefined
+          ? sanitizePaymentPhone(req.body.airtelMoneyPhone, 'Airtel Money payment phone number')
+          : currentPay.airtelMoneyPhone,
+      airtel_money_code:
+        req.body?.airtelMoneyCode !== undefined
+          ? sanitizePaymentCode(req.body.airtelMoneyCode, 'Airtel Money merchant/payment code')
+          : currentPay.airtelMoneyCode,
+    };
+    const officialMeta = { banner_path: nextBannerPath, email: nextEmail };
+
+    const [hasExtendedCols, hasPaymentCols] = await Promise.all([
+      detectExtendedShopColumns(db),
+      detectPaymentColumnsOnShops(db),
+    ]);
     let schemaFieldsReady = hasExtendedCols;
+    let paymentFieldsReady = hasPaymentCols;
 
     if (hasExtendedCols) {
       if (req.body?.email !== undefined) updates.email = nextEmail;
       if (req.body?.bannerPath !== undefined) updates.banner_path = nextBannerPath;
-      if (req.body?.openingHours !== undefined) updates.opening_hours = nextHours;
-    } else {
-      updates.opening_hours = {
-        ...nextHours,
-        ...(nextBannerPath || nextEmail
-          ? { _official_meta: { banner_path: nextBannerPath, email: nextEmail } }
-          : {}),
-      };
     }
+    if (hasPaymentCols) {
+      if (req.body?.mtnMomoPhone !== undefined) updates.mtn_momo_phone = nextPayMeta.mtn_momo_phone;
+      if (req.body?.mtnMomoCode !== undefined) updates.mtn_momo_code = nextPayMeta.mtn_momo_code;
+      if (req.body?.airtelMoneyPhone !== undefined) updates.airtel_money_phone = nextPayMeta.airtel_money_phone;
+      if (req.body?.airtelMoneyCode !== undefined) updates.airtel_money_code = nextPayMeta.airtel_money_code;
+    }
+    updates.opening_hours = composeOfficialOpeningHours(
+      nextHours,
+      hasExtendedCols ? null : officialMeta,
+      hasPaymentCols ? null : nextPayMeta
+    );
 
     let updateRes = await db
       .from('shops')
@@ -442,16 +548,28 @@ adminOfficialStoreRouter.patch('/admin/official-store', async (req: Authenticate
       .select('*')
       .single();
 
-    if (updateRes.error && hasExtendedCols && isMissingColumnError(updateRes.error)) {
-      schemaFieldsReady = false;
-      delete updates.banner_path;
-      delete updates.email;
-      updates.opening_hours = {
-        ...nextHours,
-        ...(nextBannerPath || nextEmail
-          ? { _official_meta: { banner_path: nextBannerPath, email: nextEmail } }
-          : {}),
-      };
+    if (
+      updateRes.error &&
+      ((hasExtendedCols && isMissingColumnError(updateRes.error)) ||
+        (hasPaymentCols && isMissingPaymentColumnError(updateRes.error)))
+    ) {
+      if (isMissingColumnError(updateRes.error)) schemaFieldsReady = false;
+      if (isMissingPaymentColumnError(updateRes.error)) paymentFieldsReady = false;
+      if (!schemaFieldsReady) {
+        delete updates.banner_path;
+        delete updates.email;
+      }
+      if (!paymentFieldsReady) {
+        delete updates.mtn_momo_phone;
+        delete updates.mtn_momo_code;
+        delete updates.airtel_money_phone;
+        delete updates.airtel_money_code;
+      }
+      updates.opening_hours = composeOfficialOpeningHours(
+        nextHours,
+        schemaFieldsReady ? null : officialMeta,
+        paymentFieldsReady ? null : nextPayMeta
+      );
       updateRes = await db
         .from('shops')
         .update(updates)
@@ -478,6 +596,7 @@ adminOfficialStoreRouter.patch('/admin/official-store', async (req: Authenticate
     res.json({
       store: serializeOfficialStore(updated),
       schemaFieldsReady,
+      paymentFieldsReady,
     });
   } catch (err) {
     next(err);

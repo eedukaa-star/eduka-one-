@@ -162,6 +162,45 @@ export interface CartItemView {
   image_url: string | null;
 }
 
+export interface CartSellerPaymentInfo {
+  ownerType: SellerOwnerType;
+  merchantId: string | null;
+  shopId: string | null;
+  shopName: string | null;
+  sellerName: string;
+  ownershipValid: boolean;
+  mtnMomoPhone: string | null;
+  mtnMomoCode: string | null;
+  airtelMoneyPhone: string | null;
+  airtelMoneyCode: string | null;
+  mtnConfigured: boolean;
+  airtelConfigured: boolean;
+  mtnWarning: string | null;
+  airtelWarning: string | null;
+}
+
+export interface SellerPaymentSnapshot {
+  capturedAt: string;
+  ownerType: SellerOwnerType;
+  merchantId: string | null;
+  shopId: string | null;
+  sellerName: string;
+  shopName: string | null;
+  method: PaymentMethod;
+  providerLabel: string;
+  paymentReference: string;
+  amountRwf: number;
+  configured: boolean;
+  paymentPhone: string | null;
+  merchantCode: string | null;
+  warning: string | null;
+  steps: string[];
+  summaryText: string;
+  orderId?: string | null;
+  orderNumber?: string | null;
+  paymentStatus?: PaymentStatus;
+}
+
 export interface CartSellerGroup {
   sellerKey: string;
   ownerType: SellerOwnerType;
@@ -171,6 +210,7 @@ export interface CartSellerGroup {
   deliveryFeeRwf: number;
   freeDeliveryThresholdRwf: number | null;
   items: CartItemView[];
+  paymentInfo?: CartSellerPaymentInfo;
 }
 
 export interface ShoppingCartState {
@@ -292,6 +332,7 @@ export interface CustomerPaymentRecord {
   payment_reference: string;
   order_id: string | null;
   order_number?: string | null;
+  seller_name?: string | null;
   customer_debt_id: string | null;
   method: PaymentMethod;
   status: PaymentStatus;
@@ -300,6 +341,7 @@ export interface CustomerPaymentRecord {
   provider_transaction_id: string | null;
   verified_at: string | null;
   failure_reason?: string | null;
+  payment_snapshot?: SellerPaymentSnapshot | null;
   instructions: string;
   created_at: string;
 }

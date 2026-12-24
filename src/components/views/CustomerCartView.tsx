@@ -26,6 +26,7 @@ import type {
   CheckoutResult,
   CustomerAddressRecord,
   DeliveryFeeZone,
+  SellerPaymentSnapshot,
   ShoppingCartState,
 } from '../../types/customer';
 import type { PaymentMethod } from '../../types/domain';
@@ -96,6 +97,7 @@ export function CustomerCartView() {
   const [confirmation, setConfirmation] = useState<{
     checkout: CheckoutResult;
     instructions: string[];
+    paymentSnapshots?: SellerPaymentSnapshot[];
   } | null>(null);
 
   const activeDistrict = useMemo(() => {
@@ -225,7 +227,7 @@ export function CustomerCartView() {
 
   // ==================== CONFIRMATION SCREEN ====================
   if (confirmation) {
-    const { checkout, instructions } = confirmation;
+    const { checkout, instructions, paymentSnapshots } = confirmation;
     return (
       <div className="max-w-3xl space-y-6">
         <PageHeader
@@ -254,39 +256,114 @@ export function CustomerCartView() {
             </div>
           </div>
 
-          <div className="divide-y divide-[#E5E7EB] rounded-lg border border-[#E5E7EB] dark:divide-[#272A30] dark:border-[#272A30]">
-            {checkout.orders.map((ord) => (
-              <div
-                key={ord.id}
-                className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm"
-              >
-                <div>
-                  <p className="font-mono font-semibold text-[#111827] dark:text-[#F3F4F6]">
-                    {ord.order_number}
-                  </p>
-                  <p className="text-xs text-[#6B7280] dark:text-[#9CA3AF]">
-                    {ord.owner_type === 'official_store' ? 'E-Duka Official Store' : 'Merchant'}
-                    {ord.payment_reference ? ` · Ref ${ord.payment_reference}` : ''}
-                  </p>
-                </div>
-                <span className="font-mono font-semibold tabular-nums text-[#111827] dark:text-[#F3F4F6]">
-                  {formatRWF(ord.total_rwf, language)}
-                </span>
-              </div>
-            ))}
-          </div>
+          {paymentSnapshots && paymentSnapshots.length > 0 ? (
+            <div className="space-y-3">
+              {paymentSnapshots.map((snap, idx) => (
+                <div
+                  key={snap.orderId ?? `${snap.paymentReference}-${idx}`}
+                  className="space-y-2.5 rounded-xl border border-[#E5E7EB] bg-[#F9FAFB] p-4 text-xs dark:border-[#272A30] dark:bg-[#131416]"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <p className="flex items-center gap-1.5 text-sm font-semibold text-[#111827] dark:text-[#F3F4F6]">
+                        {snap.ownerType === 'official_store' && (
+                          <BadgeCheck className="h-4 w-4 text-[#0D6E52] dark:text-[#2CA580]" />
+                        )}
+                        {snap.sellerName}
+                        {snap.shopName && snap.shopName !== snap.sellerName
+                          ? ` · ${snap.shopName}`
+                          : ''}
+                      </p>
+                      <p className="mt-0.5 text-[#6B7280] dark:text-[#9CA3AF]">
+                        Order <span className="font-mono">{snap.orderNumber ?? '—'}</span> · Ref{' '}
+                        <span className="font-mono">{snap.paymentReference}</span> ·{' '}
+                        <span className="font-medium capitalize text-[#B45309] dark:text-[#FBBF24]">
+                          {(snap.paymentStatus ?? 'awaiting_confirmation').replace(/_/g, ' ')}
+                        </span>
+                      </p>
+                    </div>
+                    <span className="font-mono text-sm font-semibold tabular-nums text-[#111827] dark:text-[#F3F4F6]">
+                      {formatRWF(snap.amountRwf, language)}
+                    </span>
+                  </div>
 
-          {instructions.length > 0 && (
-            <div className="rounded-lg border border-[#E5E7EB] bg-[#F7F7F8] p-4 text-xs leading-relaxed text-[#374151] dark:border-[#272A30] dark:bg-[#131416] dark:text-[#D1D5DB]">
-              <p className="mb-1.5 font-semibold text-[#111827] dark:text-[#F3F4F6]">
-                Payment instructions
+                  <div className="grid grid-cols-1 gap-2 rounded-lg border border-[#E5E7EB] bg-white p-3 sm:grid-cols-3 dark:border-[#272A30] dark:bg-[#181A1D]">
+                    <div>
+                      <p className="text-[11px] text-[#6B7280] dark:text-[#8B929E]">Provider</p>
+                      <p className="font-medium text-[#111827] dark:text-[#F3F4F6]">
+                        {snap.providerLabel}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[11px] text-[#6B7280] dark:text-[#8B929E]">Payment phone</p>
+                      <p className="font-mono font-medium text-[#111827] dark:text-[#F3F4F6]">
+                        {snap.paymentPhone || '—'}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[11px] text-[#6B7280] dark:text-[#8B929E]">Merchant / Pay code</p>
+                      <p className="font-mono font-medium text-[#111827] dark:text-[#F3F4F6]">
+                        {snap.merchantCode || '—'}
+                      </p>
+                    </div>
+                  </div>
+
+                  {snap.warning ? (
+                    <div className="flex items-start gap-2 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] p-2.5 text-[#92400E] dark:border-[#78350F] dark:bg-[#2A200D] dark:text-[#FCD34D]">
+                      <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                      <p>{snap.warning}</p>
+                    </div>
+                  ) : (
+                    <ul className="list-disc space-y-1 pl-4 text-[#374151] dark:text-[#D1D5DB]">
+                      {snap.steps.map((step, i) => (
+                        <li key={i}>{step}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              ))}
+              <p className="text-[11px] text-[#6B7280] dark:text-[#8B929E]">
+                These payment details are saved as an immutable snapshot with your order. Later
+                seller profile edits will not alter them.
               </p>
-              <ul className="list-disc space-y-1 pl-4">
-                {instructions.map((line, i) => (
-                  <li key={i}>{line}</li>
-                ))}
-              </ul>
             </div>
+          ) : (
+            <>
+              <div className="divide-y divide-[#E5E7EB] rounded-lg border border-[#E5E7EB] dark:divide-[#272A30] dark:border-[#272A30]">
+                {checkout.orders.map((ord) => (
+                  <div
+                    key={ord.id}
+                    className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm"
+                  >
+                    <div>
+                      <p className="font-mono font-semibold text-[#111827] dark:text-[#F3F4F6]">
+                        {ord.order_number}
+                      </p>
+                      <p className="text-xs text-[#6B7280] dark:text-[#9CA3AF]">
+                        {ord.owner_type === 'official_store' ? 'E-Duka Official Store' : 'Merchant'}
+                        {ord.payment_reference ? ` · Ref ${ord.payment_reference}` : ''}
+                      </p>
+                    </div>
+                    <span className="font-mono font-semibold tabular-nums text-[#111827] dark:text-[#F3F4F6]">
+                      {formatRWF(ord.total_rwf, language)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+
+              {instructions.length > 0 && (
+                <div className="rounded-lg border border-[#E5E7EB] bg-[#F7F7F8] p-4 text-xs leading-relaxed text-[#374151] dark:border-[#272A30] dark:bg-[#131416] dark:text-[#D1D5DB]">
+                  <p className="mb-1.5 font-semibold text-[#111827] dark:text-[#F3F4F6]">
+                    Payment instructions
+                  </p>
+                  <ul className="list-disc space-y-1 pl-4">
+                    {instructions.map((line, i) => (
+                      <li key={i}>{line}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </>
           )}
 
           <div className="flex flex-wrap gap-2">
@@ -464,6 +541,90 @@ export function CustomerCartView() {
                     </li>
                   ))}
                 </ul>
+
+                {/* Dynamic per-seller payment instructions preview */}
+                {(() => {
+                  const info = group.paymentInfo;
+                  const sellerTotal = group.subtotalRwf + group.deliveryFeeRwf;
+                  const isMtn = paymentMethod === 'mtn_momo';
+                  const isAirtel = paymentMethod === 'airtel_money';
+                  const providerPhone = isMtn
+                    ? info?.mtnMomoPhone
+                    : isAirtel
+                      ? info?.airtelMoneyPhone
+                      : null;
+                  const providerCode = isMtn
+                    ? info?.mtnMomoCode
+                    : isAirtel
+                      ? info?.airtelMoneyCode
+                      : null;
+                  const configured = isMtn
+                    ? Boolean(info?.mtnConfigured)
+                    : isAirtel
+                      ? Boolean(info?.airtelConfigured)
+                      : true;
+                  const warning = isMtn
+                    ? info?.mtnWarning ??
+                      `${group.sellerName} has not configured MTN MoMo payment details yet. Do NOT send money to the shop hotline.`
+                    : isAirtel
+                      ? info?.airtelWarning ??
+                        `${group.sellerName} has not configured Airtel Money payment details yet. Do NOT send money to the shop hotline.`
+                      : null;
+
+                  return (
+                    <div className="border-t border-[#E5E7EB] bg-[#F9FAFB] px-5 py-3.5 text-xs dark:border-[#272A30] dark:bg-[#131416]">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="font-semibold text-[#111827] dark:text-[#F3F4F6]">
+                          Payment instructions · {info?.sellerName ?? group.sellerName}
+                          {info?.shopName && info.shopName !== info.sellerName
+                            ? ` (${info.shopName})`
+                            : ''}
+                        </p>
+                        <span className="font-mono font-semibold tabular-nums text-[#0D6E52] dark:text-[#2CA580]">
+                          Seller total: {formatRWF(sellerTotal, language)}
+                        </span>
+                      </div>
+
+                      {!isMtn && !isAirtel ? (
+                        <p className="mt-1.5 text-[#4B5563] dark:text-[#9CA3AF]">
+                          {paymentMethod === 'manual_bank'
+                            ? `Transfer ${formatRWF(sellerTotal, language)} using the payment reference shown after checkout.`
+                            : `Prepare ${formatRWF(sellerTotal, language)} in cash when the E-Duka Delivery rider arrives.`}
+                        </p>
+                      ) : !configured ? (
+                        <div className="mt-2 flex items-start gap-2 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2 text-[#92400E] dark:border-[#78350F] dark:bg-[#2A200D] dark:text-[#FCD34D]">
+                          <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                          <span>{warning}</span>
+                        </div>
+                      ) : (
+                        <div className="mt-2 grid grid-cols-1 gap-2 rounded-lg border border-[#E5E7EB] bg-white p-2.5 sm:grid-cols-3 dark:border-[#272A30] dark:bg-[#181A1D]">
+                          <div>
+                            <p className="text-[11px] text-[#6B7280] dark:text-[#8B929E]">Provider</p>
+                            <p className="font-medium text-[#111827] dark:text-[#F3F4F6]">
+                              {isMtn ? 'MTN MoMo' : 'Airtel Money'}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="text-[11px] text-[#6B7280] dark:text-[#8B929E]">
+                              Payment phone
+                            </p>
+                            <p className="font-mono font-medium text-[#111827] dark:text-[#F3F4F6]">
+                              {providerPhone || '—'}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="text-[11px] text-[#6B7280] dark:text-[#8B929E]">
+                              Merchant / Pay code
+                            </p>
+                            <p className="font-mono font-medium text-[#111827] dark:text-[#F3F4F6]">
+                              {providerCode || '—'}
+                            </p>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
               </Card>
             ))}
           </div>

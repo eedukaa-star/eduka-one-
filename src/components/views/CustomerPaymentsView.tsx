@@ -101,6 +101,7 @@ export function CustomerPaymentsView() {
                 <tr>
                   <th className="px-5 py-3">Reference</th>
                   <th className="px-5 py-3">Order</th>
+                  <th className="px-5 py-3">Seller</th>
                   <th className="px-5 py-3">Method</th>
                   <th className="px-5 py-3">Status</th>
                   <th className="px-5 py-3 text-right">Amount</th>
@@ -116,6 +117,9 @@ export function CustomerPaymentsView() {
                     </td>
                     <td className="px-5 py-3 font-mono text-xs text-[#6B7280] dark:text-[#9CA3AF]">
                       {p.order_number ?? (p.customer_debt_id ? 'Debt repayment' : '—')}
+                    </td>
+                    <td className="px-5 py-3 text-xs text-[#374151] dark:text-[#D1D5DB]">
+                      {p.seller_name ?? p.payment_snapshot?.sellerName ?? '—'}
                     </td>
                     <td className="px-5 py-3 text-xs capitalize text-[#374151] dark:text-[#D1D5DB]">
                       {p.method.replace(/_/g, ' ')}
@@ -180,6 +184,30 @@ export function CustomerPaymentsView() {
                   {selected.status.replace(/_/g, ' ')}
                 </dd>
               </div>
+              {(selected.seller_name || selected.payment_snapshot?.sellerName) && (
+                <div className="flex justify-between py-2">
+                  <dt className="text-[#6B7280] dark:text-[#9CA3AF]">Seller</dt>
+                  <dd className="font-medium">
+                    {selected.payment_snapshot?.sellerName ?? selected.seller_name}
+                    {selected.payment_snapshot?.shopName &&
+                    selected.payment_snapshot.shopName !== selected.payment_snapshot.sellerName
+                      ? ` (${selected.payment_snapshot.shopName})`
+                      : ''}
+                  </dd>
+                </div>
+              )}
+              {selected.payment_snapshot?.paymentPhone && (
+                <div className="flex justify-between py-2">
+                  <dt className="text-[#6B7280] dark:text-[#9CA3AF]">Seller payment phone</dt>
+                  <dd className="font-mono font-medium">{selected.payment_snapshot.paymentPhone}</dd>
+                </div>
+              )}
+              {selected.payment_snapshot?.merchantCode && (
+                <div className="flex justify-between py-2">
+                  <dt className="text-[#6B7280] dark:text-[#9CA3AF]">Seller merchant code</dt>
+                  <dd className="font-mono font-medium">{selected.payment_snapshot.merchantCode}</dd>
+                </div>
+              )}
               {selected.verified_at && (
                 <div className="flex justify-between py-2">
                   <dt className="text-[#6B7280] dark:text-[#9CA3AF]">Verified</dt>
@@ -193,10 +221,22 @@ export function CustomerPaymentsView() {
                 </div>
               )}
             </dl>
-            {selected.instructions && (
-              <div className="rounded-lg border border-[#E5E7EB] bg-[#F7F7F8] p-3 text-xs text-[#374151] dark:border-[#272A30] dark:bg-[#131416] dark:text-[#D1D5DB]">
-                {selected.instructions}
+            {selected.payment_snapshot?.warning ? (
+              <div className="rounded-lg border border-[#FDE68A] bg-[#FFFBEB] p-3 text-xs text-[#92400E] dark:border-[#78350F] dark:bg-[#2A200D] dark:text-[#FCD34D]">
+                {selected.payment_snapshot.warning}
               </div>
+            ) : (
+              selected.instructions && (
+                <div className="rounded-lg border border-[#E5E7EB] bg-[#F7F7F8] p-3 text-xs text-[#374151] dark:border-[#272A30] dark:bg-[#131416] dark:text-[#D1D5DB]">
+                  {selected.instructions}
+                </div>
+              )
+            )}
+            {selected.payment_snapshot && (
+              <p className="text-[11px] text-[#6B7280] dark:text-[#8B929E]">
+                Instructions reflect the snapshot captured at checkout (
+                {formatDate(selected.payment_snapshot.capturedAt, language)}).
+              </p>
             )}
             {selected.failure_reason && (
               <p className="text-xs text-[#B91C1C] dark:text-[#F87171]">

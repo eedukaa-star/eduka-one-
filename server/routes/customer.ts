@@ -8,6 +8,15 @@ import {
   sanitizeOptionalString,
   sanitizeString,
 } from '../lib/merchantHelpers.js';
+import {
+  buildSellerPaymentSnapshot,
+  detectPaymentSnapshotColumn,
+  readPaymentSnapshot,
+  resolveAuthoritativeShopPayment,
+  savePaymentSnapshot,
+  type PaymentMethod,
+  type SellerPaymentSnapshot,
+} from '../lib/paymentRouting.js';
 import { requireAuth, type AuthenticatedRequest } from '../middleware/auth.js';
 import { AppError } from '../middleware/errorHandler.js';
 
@@ -608,6 +617,7 @@ customerRouter.get('/customer/cart', async (req: AuthenticatedRequest, res, next
         sellerKey: string;
         ownerType: 'official_store' | 'merchant';
         merchantId: string | null;
+        primaryShopId: string | null;
         sellerName: string;
         subtotalRwf: number;
         deliveryFeeRwf: number;
@@ -638,6 +648,7 @@ customerRouter.get('/customer/cart', async (req: AuthenticatedRequest, res, next
       const ownerType: 'official_store' | 'merchant' =
         prod?.owner_type === 'official_store' ? 'official_store' : 'merchant';
       const merchantId = ownerType === 'merchant' && prod?.merchant_id ? String(prod.merchant_id) : null;
+      const shopId = prod?.shop_id ? String(prod.shop_id) : null;
       const sellerKey = ownerType === 'official_store' ? 'official_store' : `merchant:${merchantId}`;
       const sellerName =
         ownerType === 'official_store'
@@ -651,6 +662,7 @@ customerRouter.get('/customer/cart', async (req: AuthenticatedRequest, res, next
         name: (prod?.name as string | undefined) ?? 'Unavailable Product',
         owner_type: ownerType,
         merchant_id: merchantId,
+        shop_id: shopId,
         seller_name: sellerName,
         unit_price_rwf: unitPrice,
         line_total_rwf: lineTotal,
@@ -664,12 +676,14 @@ customerRouter.get('/customer/cart', async (req: AuthenticatedRequest, res, next
         sellerKey,
         ownerType,
         merchantId,
+        primaryShopId: shopId,
         sellerName,
         subtotalRwf: 0,
         deliveryFeeRwf: 0,
         freeDeliveryThresholdRwf: null,
         items: [],
       };
+      if (!g.primaryShopId && shopId) g.primaryShopId = shopId;
       g.subtotalRwf += lineTotal;
       g.items.push(itemObj);
       groupMap.set(sellerKey, g);
@@ -680,11 +694,46 @@ customerRouter.get('/customer/cart', async (req: AuthenticatedRequest, res, next
     let deliveryFeeRwf = 0;
     const groups = [];
     for (const g of groupMap.values()) {
-      const feeInfo = await lookupDeliveryFee(db, previewDistrict, g.subtotalRwf);
+      const [feeInfo, payResolved] = await Promise.all([
+        lookupDeliveryFee(db, previewDistrict, g.subtotalRwf),
+        resolveAuthoritativeShopPayment(db, {
+          ownerType: g.ownerType,
+          merchantId: g.merchantId,
+          shopId: g.primaryShopId,
+        }),
+      ]);
       g.deliveryFeeRwf = g.subtotalRwf > 0 ? feeInfo.feeRwf : 0;
       g.freeDeliveryThresholdRwf = feeInfo.thresholdRwf;
       deliveryFeeRwf += g.deliveryFeeRwf;
-      groups.push(g);
+
+      const mtnConfigured = Boolean(payResolved.details.mtnMomoPhone || payResolved.details.mtnMomoCode);
+      const airtelConfigured = Boolean(
+        payResolved.details.airtelMoneyPhone || payResolved.details.airtelMoneyCode
+      );
+      const displaySellerName = payResolved.sellerName || g.sellerName;
+      const paymentInfo = {
+        ownerType: g.ownerType,
+        merchantId: g.ownerType === 'official_store' ? null : g.merchantId,
+        shopId: payResolved.shopId,
+        shopName: payResolved.shopName,
+        sellerName: displaySellerName,
+        ownershipValid: payResolved.ownershipValid,
+        mtnMomoPhone: payResolved.details.mtnMomoPhone,
+        mtnMomoCode: payResolved.details.mtnMomoCode,
+        airtelMoneyPhone: payResolved.details.airtelMoneyPhone,
+        airtelMoneyCode: payResolved.details.airtelMoneyCode,
+        mtnConfigured,
+        airtelConfigured,
+        mtnWarning: mtnConfigured
+          ? null
+          : `${displaySellerName} has not configured MTN MoMo payment details yet. Do NOT send money to the shop hotline phone number.`,
+        airtelWarning: airtelConfigured
+          ? null
+          : `${displaySellerName} has not configured Airtel Money payment details yet. Do NOT send money to the shop hotline phone number.`,
+      };
+
+      const { primaryShopId: _omitShopId, ...publicGroup } = g;
+      groups.push({ ...publicGroup, paymentInfo });
     }
 
     res.json({
@@ -953,20 +1002,154 @@ customerRouter.post('/customer/checkout', async (req: AuthenticatedRequest, res,
       total_rwf?: number;
       payment_method?: string;
       payment_status?: string;
-      orders?: Array<{ payment_reference?: string; total_rwf?: number }>;
+      orders?: Array<{
+        order_id?: string;
+        order_number?: string;
+        owner_type?: string;
+        merchant_id?: string | null;
+        payment_reference?: string;
+        total_rwf?: number;
+      }>;
     };
 
-    const instructions = (result.orders ?? []).map((o) =>
-      getPaymentInstructions(
-        paymentMethod,
-        o.payment_reference ?? result.checkout_reference ?? '',
-        Number(o.total_rwf ?? result.total_rwf ?? 0)
-      )
-    );
+    // Build and persist immutable per-seller payment snapshots strictly from DB state
+    const paymentSnapshots: Array<
+      SellerPaymentSnapshot & {
+        orderId: string | null;
+        orderNumber: string | null;
+        paymentStatus: string;
+      }
+    > = [];
+
+    const createdOrderIds = (result.orders ?? [])
+      .map((o) => (o.order_id ? String(o.order_id) : ''))
+      .filter(Boolean);
+
+    if (createdOrderIds.length > 0) {
+      const [hasSnapshotCol, ordersDbRes, paymentsDbRes, orderItemsDbRes] = await Promise.all([
+        detectPaymentSnapshotColumn(db),
+        db
+          .from('orders')
+          .select('id, order_number, owner_type, merchant_id, total_rwf')
+          .in('id', createdOrderIds)
+          .eq('user_id', auth.userId),
+        db
+          .from('payments')
+          .select('*')
+          .in('order_id', createdOrderIds)
+          .eq('user_id', auth.userId),
+        db
+          .from('order_items')
+          .select('order_id, product_id')
+          .in('order_id', createdOrderIds),
+      ]);
+
+      const orderDbMap = new Map<string, Record<string, unknown>>();
+      for (const ord of (ordersDbRes.data ?? []) as Array<Record<string, unknown>>) {
+        orderDbMap.set(String(ord.id), ord);
+      }
+      const payDbMap = new Map<string, Record<string, unknown>>();
+      for (const pay of (paymentsDbRes.data ?? []) as Array<Record<string, unknown>>) {
+        if (pay.order_id) payDbMap.set(String(pay.order_id), pay);
+      }
+      const firstProductByOrder = new Map<string, string>();
+      for (const oi of (orderItemsDbRes.data ?? []) as Array<{ order_id: string; product_id: string | null }>) {
+        const oid = String(oi.order_id);
+        if (!firstProductByOrder.has(oid) && oi.product_id) {
+          firstProductByOrder.set(oid, String(oi.product_id));
+        }
+      }
+
+      const productIdsForShop = Array.from(new Set(firstProductByOrder.values()));
+      const { data: prodShops } =
+        productIdsForShop.length > 0
+          ? await db.from('products').select('id, shop_id').in('id', productIdsForShop)
+          : { data: [] };
+      const prodShopMap = new Map<string, string | null>();
+      for (const ps of (prodShops ?? []) as Array<{ id: string; shop_id: string | null }>) {
+        prodShopMap.set(String(ps.id), ps.shop_id ? String(ps.shop_id) : null);
+      }
+
+      for (const o of result.orders ?? []) {
+        const oid = o.order_id ? String(o.order_id) : null;
+        const dbOrd = oid ? orderDbMap.get(oid) : undefined;
+        const dbPay = oid ? payDbMap.get(oid) : undefined;
+        if (!dbOrd) continue;
+
+        const existingSnapshot = readPaymentSnapshot(dbPay);
+        if (existingSnapshot) {
+          paymentSnapshots.push({
+            ...existingSnapshot,
+            orderId: oid,
+            orderNumber: String(dbOrd.order_number ?? o.order_number ?? ''),
+            paymentStatus: String(dbPay?.status ?? result.payment_status ?? 'pending'),
+          });
+          continue;
+        }
+
+        const ownerType: 'official_store' | 'merchant' =
+          dbOrd.owner_type === 'official_store' ? 'official_store' : 'merchant';
+        const merchantId =
+          ownerType === 'merchant' && dbOrd.merchant_id ? String(dbOrd.merchant_id) : null;
+        const firstProdId = oid ? firstProductByOrder.get(oid) : undefined;
+        const shopId = firstProdId ? prodShopMap.get(firstProdId) ?? null : null;
+
+        const authoritative = await resolveAuthoritativeShopPayment(db, {
+          ownerType,
+          merchantId,
+          shopId,
+        });
+
+        const payRef = String(
+          dbPay?.payment_reference ?? o.payment_reference ?? result.checkout_reference ?? ''
+        );
+        const amountRwf = Number(dbOrd.total_rwf ?? o.total_rwf ?? 0);
+        const effectiveMethod = (
+          VALID_PAYMENT_METHODS.has(String(dbPay?.method ?? paymentMethod))
+            ? String(dbPay?.method ?? paymentMethod)
+            : paymentMethod
+        ) as PaymentMethod;
+
+        const snapshot = buildSellerPaymentSnapshot({
+          ownerType,
+          merchantId,
+          shopId: authoritative.shopId,
+          sellerName: authoritative.sellerName,
+          shopName: authoritative.shopName,
+          details: authoritative.details,
+          method: effectiveMethod,
+          paymentReference: payRef,
+          amountRwf,
+        });
+
+        if (dbPay?.id) {
+          await savePaymentSnapshot(db, String(dbPay.id), snapshot, hasSnapshotCol);
+        }
+
+        paymentSnapshots.push({
+          ...snapshot,
+          orderId: oid,
+          orderNumber: String(dbOrd.order_number ?? o.order_number ?? ''),
+          paymentStatus: String(dbPay?.status ?? result.payment_status ?? 'pending'),
+        });
+      }
+    }
+
+    const instructions =
+      paymentSnapshots.length > 0
+        ? paymentSnapshots.map((s) => s.summaryText)
+        : (result.orders ?? []).map((o) =>
+            getPaymentInstructions(
+              paymentMethod,
+              o.payment_reference ?? result.checkout_reference ?? '',
+              Number(o.total_rwf ?? result.total_rwf ?? 0)
+            )
+          );
 
     res.status(result.duplicate ? 200 : 201).json({
       checkout: result,
       instructions,
+      paymentSnapshots,
     });
   } catch (err) {
     next(err);
@@ -1121,11 +1304,26 @@ customerRouter.get('/customer/orders/:id', async (req: AuthenticatedRequest, res
       if (loc) latestLocation = loc as Record<string, unknown>;
     }
 
-    const payments = (payRes.data ?? []).map((p) => ({
-      ...p,
-      amount_rwf: Number(p.amount_rwf ?? 0),
-      instructions: getPaymentInstructions(String(p.method), String(p.payment_reference), Number(p.amount_rwf ?? 0)),
-    }));
+    // Strictly serve the immutable payment snapshot captured at checkout so later shop edits never alter historical orders.
+    const payments = (payRes.data ?? []).map((p) => {
+      const snap = readPaymentSnapshot(p as Record<string, unknown>);
+      return {
+        ...p,
+        raw_status:
+          typeof p.raw_status === 'string' && p.raw_status.startsWith('eduka_snapshot:')
+            ? null
+            : p.raw_status,
+        amount_rwf: Number(p.amount_rwf ?? 0),
+        payment_snapshot: snap,
+        instructions:
+          snap?.summaryText ??
+          getPaymentInstructions(
+            String(p.method),
+            String(p.payment_reference),
+            Number(p.amount_rwf ?? 0)
+          ),
+      };
+    });
 
     res.json({
       order: {
@@ -1346,23 +1544,58 @@ customerRouter.get('/customer/payments', async (req: AuthenticatedRequest, res, 
     );
     const { data: orders } =
       orderIds.length > 0
-        ? await db.from('orders').select('id, order_number').in('id', orderIds)
+        ? await db.from('orders').select('id, order_number, owner_type, merchant_id').in('id', orderIds)
         : { data: [] };
 
-    const orderNumMap = new Map<string, string>();
-    for (const o of orders ?? []) orderNumMap.set(String(o.id), String(o.order_number));
+    const orderMetaMap = new Map<string, { order_number: string; owner_type: string; merchant_id: string | null }>();
+    const merchantIds = new Set<string>();
+    for (const o of orders ?? []) {
+      orderMetaMap.set(String(o.id), {
+        order_number: String(o.order_number),
+        owner_type: String(o.owner_type ?? 'merchant'),
+        merchant_id: o.merchant_id ? String(o.merchant_id) : null,
+      });
+      if (o.merchant_id) merchantIds.add(String(o.merchant_id));
+    }
+
+    const { data: merchants } =
+      merchantIds.size > 0
+        ? await db.from('merchants').select('id, business_name').in('id', Array.from(merchantIds))
+        : { data: [] };
+    const merchantNameMap = new Map<string, string>();
+    for (const m of merchants ?? []) {
+      merchantNameMap.set(String(m.id), String(m.business_name ?? ''));
+    }
 
     res.json({
-      payments: rows.map((p) => ({
-        ...p,
-        amount_rwf: Number(p.amount_rwf ?? 0),
-        order_number: p.order_id ? orderNumMap.get(String(p.order_id)) ?? null : null,
-        instructions: getPaymentInstructions(
-          String(p.method),
-          String(p.payment_reference),
-          Number(p.amount_rwf ?? 0)
-        ),
-      })),
+      payments: rows.map((p) => {
+        const snap = readPaymentSnapshot(p as Record<string, unknown>);
+        const ordMeta = p.order_id ? orderMetaMap.get(String(p.order_id)) : undefined;
+        const fallbackSellerName =
+          ordMeta?.owner_type === 'official_store'
+            ? 'E-Duka Official Store'
+            : ordMeta?.merchant_id
+            ? merchantNameMap.get(ordMeta.merchant_id) ?? 'Merchant'
+            : null;
+        return {
+          ...p,
+          raw_status:
+            typeof p.raw_status === 'string' && p.raw_status.startsWith('eduka_snapshot:')
+              ? null
+              : p.raw_status,
+          amount_rwf: Number(p.amount_rwf ?? 0),
+          order_number: ordMeta?.order_number ?? null,
+          seller_name: snap?.sellerName ?? fallbackSellerName,
+          payment_snapshot: snap,
+          instructions:
+            snap?.summaryText ??
+            getPaymentInstructions(
+              String(p.method),
+              String(p.payment_reference),
+              Number(p.amount_rwf ?? 0)
+            ),
+        };
+      }),
     });
   } catch (err) {
     next(err);

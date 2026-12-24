@@ -190,6 +190,10 @@ export interface ShopRecord {
   address_line: string;
   phone: string | null;
   email?: string | null;
+  mtn_momo_phone?: string | null;
+  mtn_momo_code?: string | null;
+  airtel_money_phone?: string | null;
+  airtel_money_code?: string | null;
   logo_path: string | null;
   logo_url?: string | null;
   banner_path?: string | null;

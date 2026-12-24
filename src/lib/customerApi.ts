@@ -15,6 +15,7 @@ import type {
   MarketplaceShop,
   NotificationPreferencesRecord,
   ProductReviewRecord,
+  SellerPaymentSnapshot,
   ShoppingCartState,
   SupportRequestRecord,
 } from '../types/customer';
@@ -262,7 +263,11 @@ export function placeCustomerCheckout(
     idempotencyKey: string;
   }
 ) {
-  return request<{ checkout: CheckoutResult; instructions: string[] }>(
+  return request<{
+    checkout: CheckoutResult;
+    instructions: string[];
+    paymentSnapshots?: SellerPaymentSnapshot[];
+  }>(
     '/api/customer/checkout',
     accessToken,
     { method: 'POST', body: JSON.stringify(payload) }

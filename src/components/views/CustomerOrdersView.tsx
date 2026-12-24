@@ -500,23 +500,58 @@ export function CustomerOrdersView({ initialTab = 'orders' }: CustomerOrdersView
                 <p className="text-xs font-semibold uppercase tracking-wide text-[#6B7280] dark:text-[#9CA3AF]">
                   Payments
                 </p>
-                {detailData.payments.map((p) => (
-                  <div
-                    key={p.id}
-                    className="rounded-lg border border-[#E5E7EB] bg-[#F7F7F8] p-3 text-xs dark:border-[#272A30] dark:bg-[#131416]"
-                  >
-                    <p className="flex justify-between font-mono font-semibold">
-                      <span>{p.payment_reference}</span>
-                      <span>{formatRWF(p.amount_rwf, language)}</span>
-                    </p>
-                    <p className="mt-0.5 capitalize text-[#6B7280] dark:text-[#9CA3AF]">
-                      {labelFor(p.method)} · {labelFor(p.status)}
-                    </p>
-                    {p.instructions && (
-                      <p className="mt-1 text-[#4B5563] dark:text-[#D1D5DB]">{p.instructions}</p>
-                    )}
-                  </div>
-                ))}
+                {detailData.payments.map((p) => {
+                  const snap = p.payment_snapshot;
+                  return (
+                    <div
+                      key={p.id}
+                      className="space-y-2 rounded-lg border border-[#E5E7EB] bg-[#F7F7F8] p-3 text-xs dark:border-[#272A30] dark:bg-[#131416]"
+                    >
+                      <p className="flex justify-between font-mono font-semibold">
+                        <span>{p.payment_reference}</span>
+                        <span>{formatRWF(p.amount_rwf, language)}</span>
+                      </p>
+                      <p className="capitalize text-[#6B7280] dark:text-[#9CA3AF]">
+                        {snap?.providerLabel ?? labelFor(p.method)} · {labelFor(p.status)}
+                        {snap?.sellerName ? ` · ${snap.sellerName}` : ''}
+                      </p>
+                      {snap && (snap.paymentPhone || snap.merchantCode) && (
+                        <div className="grid grid-cols-2 gap-2 rounded-md border border-[#E5E7EB] bg-white p-2 dark:border-[#272A30] dark:bg-[#181A1D]">
+                          <div>
+                            <p className="text-[10px] text-[#6B7280] dark:text-[#8B929E]">
+                              Payment phone
+                            </p>
+                            <p className="font-mono font-medium text-[#111827] dark:text-[#F3F4F6]">
+                              {snap.paymentPhone || '—'}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="text-[10px] text-[#6B7280] dark:text-[#8B929E]">
+                              Merchant / Pay code
+                            </p>
+                            <p className="font-mono font-medium text-[#111827] dark:text-[#F3F4F6]">
+                              {snap.merchantCode || '—'}
+                            </p>
+                          </div>
+                        </div>
+                      )}
+                      {snap?.warning ? (
+                        <p className="rounded-md border border-[#FDE68A] bg-[#FFFBEB] p-2 text-[#92400E] dark:border-[#78350F] dark:bg-[#2A200D] dark:text-[#FCD34D]">
+                          {snap.warning}
+                        </p>
+                      ) : (
+                        p.instructions && (
+                          <p className="text-[#4B5563] dark:text-[#D1D5DB]">{p.instructions}</p>
+                        )
+                      )}
+                      {snap && (
+                        <p className="text-[10px] text-[#6B7280] dark:text-[#8B929E]">
+                          Snapshot captured at checkout ({formatDate(snap.capturedAt, language)}).
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             )}
 

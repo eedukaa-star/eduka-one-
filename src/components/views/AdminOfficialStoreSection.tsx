@@ -68,6 +68,7 @@ export function AdminOfficialStoreSection() {
   const [store, setStore] = useState<ShopRecord | null>(null);
   const [stats, setStats] = useState<OfficialStoreStats>(EMPTY_STATS);
   const [schemaFieldsReady, setSchemaFieldsReady] = useState(true);
+  const [paymentFieldsReady, setPaymentFieldsReady] = useState(true);
   const [products, setProducts] = useState<ProductRecord[]>([]);
   const [categories, setCategories] = useState<ProductCategoryRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -86,6 +87,10 @@ export function AdminOfficialStoreSection() {
   const [sDescription, setSDescription] = useState('');
   const [sPhone, setSPhone] = useState('');
   const [sEmail, setSEmail] = useState('');
+  const [sMtnMomoPhone, setSMtnMomoPhone] = useState('');
+  const [sMtnMomoCode, setSMtnMomoCode] = useState('');
+  const [sAirtelMoneyPhone, setSAirtelMoneyPhone] = useState('');
+  const [sAirtelMoneyCode, setSAirtelMoneyCode] = useState('');
   const [sDistrict, setSDistrict] = useState('Gasabo');
   const [sSector, setSSector] = useState('');
   const [sCell, setSCell] = useState('');
@@ -160,6 +165,7 @@ export function AdminOfficialStoreSection() {
       setStore(storeRes.data.store);
       setStats(storeRes.data.stats ?? EMPTY_STATS);
       setSchemaFieldsReady(storeRes.data.schemaFieldsReady !== false);
+      setPaymentFieldsReady(storeRes.data.paymentFieldsReady !== false);
     }
 
     if (prodRes.error) {
@@ -194,6 +200,10 @@ export function AdminOfficialStoreSection() {
     setSDescription('Direct platform-owned catalog fulfilled by E-Duka across Rwanda.');
     setSPhone('');
     setSEmail('');
+    setSMtnMomoPhone('');
+    setSMtnMomoCode('');
+    setSAirtelMoneyPhone('');
+    setSAirtelMoneyCode('');
     setSDistrict('Gasabo');
     setSSector('');
     setSCell('');
@@ -221,6 +231,10 @@ export function AdminOfficialStoreSection() {
     setSDescription(store.description ?? '');
     setSPhone(store.phone ?? '');
     setSEmail(store.email ?? '');
+    setSMtnMomoPhone(store.mtn_momo_phone ?? '');
+    setSMtnMomoCode(store.mtn_momo_code ?? '');
+    setSAirtelMoneyPhone(store.airtel_money_phone ?? '');
+    setSAirtelMoneyCode(store.airtel_money_code ?? '');
     setSDistrict(store.district);
     setSSector(store.sector ?? '');
     setSCell(store.cell ?? '');
@@ -287,8 +301,12 @@ export function AdminOfficialStoreSection() {
     const payload = {
       name: sName.trim(),
       description: sDescription.trim(),
-      phone: sPhone.trim() || undefined,
+      phone: sPhone.trim() || '',
       email: sEmail.trim() || undefined,
+      mtnMomoPhone: sMtnMomoPhone.trim(),
+      mtnMomoCode: sMtnMomoCode.trim(),
+      airtelMoneyPhone: sAirtelMoneyPhone.trim(),
+      airtelMoneyCode: sAirtelMoneyCode.trim(),
       district: sDistrict.trim(),
       sector: sSector.trim() || undefined,
       cell: sCell.trim(),
@@ -688,6 +706,17 @@ export function AdminOfficialStoreSection() {
         </div>
       )}
 
+      {!paymentFieldsReady && (
+        <div className="flex items-start gap-2.5 rounded-xl border border-[#FDE68A] bg-[#FFFBEB] px-4 py-3 text-xs text-[#92400E] dark:border-[#78350F] dark:bg-[#2A200D] dark:text-[#FCD34D]">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>
+            Official Store payment details are currently stored inside shop metadata. Apply{' '}
+            <span className="font-mono">20261224000009_merchant_payment_routing.sql</span> in Supabase
+            to add dedicated MoMo and Airtel Money columns.
+          </span>
+        </div>
+      )}
+
       {/* Official Store Profile Card */}
       {loading && !store ? (
         <div className="h-52 animate-pulse rounded-xl border border-[#E5E7EB] bg-[#F7F7F8] dark:border-[#272A30] dark:bg-[#181A1D]" />
@@ -806,11 +835,41 @@ export function AdminOfficialStoreSection() {
               </div>
               <div className="flex items-center gap-2">
                 <Phone className="h-3.5 w-3.5 shrink-0 text-[#0D6E52] dark:text-[#2CA580]" />
-                <span>{store.phone || 'No phone set'}</span>
+                <span>Hotline: {store.phone || 'Not set'}</span>
               </div>
               <div className="flex items-center gap-2">
                 <Mail className="h-3.5 w-3.5 shrink-0 text-[#0D6E52] dark:text-[#2CA580]" />
                 <span className="truncate">{store.email || 'No email set'}</span>
+              </div>
+            </div>
+
+            {/* Separate Payment Details Summary */}
+            <div className="mt-3 grid grid-cols-1 gap-3 border-t border-[#E5E7EB] pt-3 text-xs sm:grid-cols-2 dark:border-[#272A30]">
+              <div className="rounded-lg border border-[#E5E7EB] bg-[#F9FAFB] px-3 py-2 dark:border-[#272A30] dark:bg-[#131416]">
+                <p className="font-medium text-[#111827] dark:text-[#F3F4F6]">MTN MoMo Payment</p>
+                <p className="mt-0.5 text-[#6B7280] dark:text-[#9CA3AF]">
+                  Phone:{' '}
+                  <span className="font-mono text-[#111827] dark:text-[#F3F4F6]">
+                    {store.mtn_momo_phone || 'Not configured'}
+                  </span>{' '}
+                  · Code:{' '}
+                  <span className="font-mono text-[#111827] dark:text-[#F3F4F6]">
+                    {store.mtn_momo_code || 'Not configured'}
+                  </span>
+                </p>
+              </div>
+              <div className="rounded-lg border border-[#E5E7EB] bg-[#F9FAFB] px-3 py-2 dark:border-[#272A30] dark:bg-[#131416]">
+                <p className="font-medium text-[#111827] dark:text-[#F3F4F6]">Airtel Money Payment</p>
+                <p className="mt-0.5 text-[#6B7280] dark:text-[#9CA3AF]">
+                  Phone:{' '}
+                  <span className="font-mono text-[#111827] dark:text-[#F3F4F6]">
+                    {store.airtel_money_phone || 'Not configured'}
+                  </span>{' '}
+                  · Code:{' '}
+                  <span className="font-mono text-[#111827] dark:text-[#F3F4F6]">
+                    {store.airtel_money_code || 'Not configured'}
+                  </span>
+                </p>
               </div>
             </div>
 
@@ -1063,7 +1122,7 @@ export function AdminOfficialStoreSection() {
 
             <div>
               <label className="mb-1 block text-xs font-medium text-[#374151] dark:text-[#D1D5DB]">
-                Contact phone
+                Contact Hotline Phone (NOT for payments)
               </label>
               <input
                 value={sPhone}
@@ -1084,6 +1143,62 @@ export function AdminOfficialStoreSection() {
                 placeholder="store@eduka.rw"
                 className={INPUT_CLASS}
               />
+            </div>
+
+            <div className="sm:col-span-2 rounded-xl border border-[#E5E7EB] bg-[#F9FAFB] p-3.5 dark:border-[#272A30] dark:bg-[#131416]">
+              <p className="text-xs font-semibold text-[#111827] dark:text-[#F3F4F6]">
+                Official Store Payment Details (Separate from Hotline)
+              </p>
+              <p className="mt-0.5 mb-3 text-[11px] text-[#6B7280] dark:text-[#8B929E]">
+                Used exclusively for E-Duka Official Store products during checkout. Never falls
+                back to the hotline phone number.
+              </p>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#374151] dark:text-[#D1D5DB]">
+                    MTN MoMo Payment Phone Number
+                  </label>
+                  <input
+                    value={sMtnMomoPhone}
+                    onChange={(e) => setSMtnMomoPhone(e.target.value)}
+                    placeholder="+250 78X XXX XXX"
+                    className={INPUT_CLASS}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#374151] dark:text-[#D1D5DB]">
+                    MTN MoMo Merchant / Payment Code
+                  </label>
+                  <input
+                    value={sMtnMomoCode}
+                    onChange={(e) => setSMtnMomoCode(e.target.value)}
+                    placeholder="e.g. 123456"
+                    className={INPUT_CLASS}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#374151] dark:text-[#D1D5DB]">
+                    Airtel Money Payment Phone Number
+                  </label>
+                  <input
+                    value={sAirtelMoneyPhone}
+                    onChange={(e) => setSAirtelMoneyPhone(e.target.value)}
+                    placeholder="+250 73X XXX XXX"
+                    className={INPUT_CLASS}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#374151] dark:text-[#D1D5DB]">
+                    Airtel Money Merchant / Payment Code
+                  </label>
+                  <input
+                    value={sAirtelMoneyCode}
+                    onChange={(e) => setSAirtelMoneyCode(e.target.value)}
+                    placeholder="e.g. 654321"
+                    className={INPUT_CLASS}
+                  />
+                </div>
+              </div>
             </div>
 
             <div>

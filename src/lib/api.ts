@@ -368,6 +368,10 @@ export interface ShopInput {
   cell?: string;
   addressLine: string;
   phone?: string;
+  mtnMomoPhone?: string;
+  mtnMomoCode?: string;
+  airtelMoneyPhone?: string;
+  airtelMoneyCode?: string;
   logoPath?: string | null;
   latitude?: string | number | null;
   longitude?: string | number | null;
@@ -386,7 +390,7 @@ export interface ShopInput {
 export async function listShops(
   accessToken: string,
   merchantId?: string | null
-): Promise<ApiResult<{ shops: ShopRecord[] }>> {
+): Promise<ApiResult<{ shops: ShopRecord[]; paymentFieldsReady?: boolean }>> {
   const qs = merchantId ? `?merchantId=${encodeURIComponent(merchantId)}` : '';
   return apiRequest(`/api/shops${qs}`, accessToken, { method: 'GET' });
 }
@@ -394,7 +398,7 @@ export async function listShops(
 export async function createShop(
   accessToken: string,
   payload: ShopInput
-): Promise<ApiResult<{ shop: ShopRecord }>> {
+): Promise<ApiResult<{ shop: ShopRecord; paymentFieldsReady?: boolean }>> {
   return apiRequest('/api/shops', accessToken, {
     method: 'POST',
     body: JSON.stringify(payload),
@@ -405,7 +409,7 @@ export async function updateShop(
   accessToken: string,
   shopId: string,
   payload: Partial<ShopInput>
-): Promise<ApiResult<{ shop: ShopRecord }>> {
+): Promise<ApiResult<{ shop: ShopRecord; paymentFieldsReady?: boolean }>> {
   return apiRequest(`/api/shops/${encodeURIComponent(shopId)}`, accessToken, {
     method: 'PATCH',
     body: JSON.stringify(payload),
@@ -1045,6 +1049,10 @@ export interface OfficialStoreInput {
   description: string;
   phone?: string;
   email?: string;
+  mtnMomoPhone?: string;
+  mtnMomoCode?: string;
+  airtelMoneyPhone?: string;
+  airtelMoneyCode?: string;
   district: string;
   sector?: string;
   cell?: string;
@@ -1088,6 +1096,7 @@ export async function adminGetOfficialStore(
     store: ShopRecord | null;
     stats: OfficialStoreStats;
     schemaFieldsReady: boolean;
+    paymentFieldsReady?: boolean;
   }>
 > {
   return apiRequest('/api/admin/official-store', accessToken, { method: 'GET' });
@@ -1096,7 +1105,7 @@ export async function adminGetOfficialStore(
 export async function adminCreateOfficialStore(
   accessToken: string,
   payload: OfficialStoreInput
-): Promise<ApiResult<{ store: ShopRecord; schemaFieldsReady: boolean }>> {
+): Promise<ApiResult<{ store: ShopRecord; schemaFieldsReady: boolean; paymentFieldsReady?: boolean }>> {
   return apiRequest('/api/admin/official-store', accessToken, {
     method: 'POST',
     body: JSON.stringify(payload),
@@ -1106,7 +1115,7 @@ export async function adminCreateOfficialStore(
 export async function adminUpdateOfficialStore(
   accessToken: string,
   payload: Partial<OfficialStoreInput>
-): Promise<ApiResult<{ store: ShopRecord; schemaFieldsReady: boolean }>> {
+): Promise<ApiResult<{ store: ShopRecord; schemaFieldsReady: boolean; paymentFieldsReady?: boolean }>> {
   return apiRequest('/api/admin/official-store', accessToken, {
     method: 'PATCH',
     body: JSON.stringify(payload),

@@ -29,6 +29,7 @@ export function MerchantShopsView() {
 
   const [adminTab, setAdminTab] = useState<'official' | 'merchants'>('official');
   const [shops, setShops] = useState<ShopRecord[]>([]);
+  const [paymentFieldsReady, setPaymentFieldsReady] = useState(true);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -37,6 +38,10 @@ export function MerchantShopsView() {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [phone, setPhone] = useState('');
+  const [mtnMomoPhone, setMtnMomoPhone] = useState('');
+  const [mtnMomoCode, setMtnMomoCode] = useState('');
+  const [airtelMoneyPhone, setAirtelMoneyPhone] = useState('');
+  const [airtelMoneyCode, setAirtelMoneyCode] = useState('');
   const [district, setDistrict] = useState('Gasabo');
   const [sector, setSector] = useState('');
   const [cell, setCell] = useState('');
@@ -74,6 +79,7 @@ export function MerchantShopsView() {
     } else {
       const all = res.data?.shops ?? [];
       setShops(isSuperAdmin ? all.filter((s) => !s.is_official) : all);
+      setPaymentFieldsReady(res.data?.paymentFieldsReady !== false);
     }
     setLoading(false);
   }, [accessToken, activeRole, activeMerchantId, isSuperAdmin]);
@@ -87,6 +93,10 @@ export function MerchantShopsView() {
     setName('');
     setDescription('');
     setPhone('');
+    setMtnMomoPhone('');
+    setMtnMomoCode('');
+    setAirtelMoneyPhone('');
+    setAirtelMoneyCode('');
     setDistrict('Gasabo');
     setSector('');
     setCell('');
@@ -112,6 +122,10 @@ export function MerchantShopsView() {
     setName(shop.name);
     setDescription(shop.description ?? '');
     setPhone(shop.phone ?? '');
+    setMtnMomoPhone(shop.mtn_momo_phone ?? '');
+    setMtnMomoCode(shop.mtn_momo_code ?? '');
+    setAirtelMoneyPhone(shop.airtel_money_phone ?? '');
+    setAirtelMoneyCode(shop.airtel_money_code ?? '');
     setDistrict(shop.district);
     setSector(shop.sector ?? '');
     setCell(shop.cell ?? '');
@@ -163,7 +177,11 @@ export function MerchantShopsView() {
     const payload = {
       name: name.trim(),
       description: description.trim(),
-      phone: phone.trim() || undefined,
+      phone: phone.trim() || '',
+      mtnMomoPhone: mtnMomoPhone.trim(),
+      mtnMomoCode: mtnMomoCode.trim(),
+      airtelMoneyPhone: airtelMoneyPhone.trim(),
+      airtelMoneyCode: airtelMoneyCode.trim(),
       district: district.trim(),
       sector: sector.trim() || undefined,
       cell: cell.trim(),
@@ -255,6 +273,35 @@ export function MerchantShopsView() {
             {[row.district, row.sector, row.cell].filter(Boolean).join(' · ') || '—'}
           </span>
         ),
+      },
+      {
+        key: 'payments',
+        header: 'Payments',
+        render: (row) => {
+          const hasMtn = Boolean(row.mtn_momo_phone || row.mtn_momo_code);
+          const hasAirtel = Boolean(row.airtel_money_phone || row.airtel_money_code);
+          if (!hasMtn && !hasAirtel) {
+            return (
+              <span className="text-xs font-medium text-[#B45309] dark:text-[#FBBF24]">
+                No payment details set
+              </span>
+            );
+          }
+          return (
+            <div className="space-y-0.5 text-xs">
+              {hasMtn && (
+                <p className="text-[#111827] dark:text-[#F3F4F6]">
+                  MoMo: <span className="font-mono">{row.mtn_momo_code || row.mtn_momo_phone}</span>
+                </p>
+              )}
+              {hasAirtel && (
+                <p className="text-[#111827] dark:text-[#F3F4F6]">
+                  Airtel: <span className="font-mono">{row.airtel_money_code || row.airtel_money_phone}</span>
+                </p>
+              )}
+            </div>
+          );
+        },
       },
       {
         key: 'status',
@@ -371,6 +418,17 @@ export function MerchantShopsView() {
         <AdminOfficialStoreSection />
       ) : (
         <>
+          {!paymentFieldsReady && (
+            <div className="flex items-start gap-2.5 rounded-xl border border-[#FDE68A] bg-[#FFFBEB] px-4 py-3 text-xs text-[#92400E] dark:border-[#78350F] dark:bg-[#2A200D] dark:text-[#FCD34D]">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>
+                Merchant payment details are currently saved inside shop metadata. Apply{' '}
+                <span className="font-mono">20261224000009_merchant_payment_routing.sql</span> in
+                Supabase to add dedicated payment columns on <span className="font-mono">shops</span>.
+              </span>
+            </div>
+          )}
+
           {error && (
             <div className="flex items-start gap-3 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-sm text-[#B91C1C] dark:border-[#7F1D1D] dark:bg-[#2A1515] dark:text-[#FCA5A5]">
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
@@ -471,9 +529,17 @@ export function MerchantShopsView() {
 
             <div>
               <label className="mb-1 block text-xs font-medium text-[#374151] dark:text-[#D1D5DB]">
-                {t('merchant.apply.phone')}
+                Shop Hotline / Contact Phone
               </label>
-              <input value={phone} onChange={(e) => setPhone(e.target.value)} className={INPUT_CLASS} />
+              <input
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder="+250 788 000 000"
+                className={INPUT_CLASS}
+              />
+              <p className="mt-1 text-[11px] text-[#6B7280] dark:text-[#8B929E]">
+                Customer inquiries only — NEVER used as a payment number.
+              </p>
             </div>
 
             <div>
@@ -603,6 +669,61 @@ export function MerchantShopsView() {
                 onChange={(e) => setLongitude(e.target.value)}
                 className={INPUT_CLASS}
               />
+            </div>
+            <div className="sm:col-span-2 rounded-xl border border-[#E5E7EB] bg-[#F9FAFB] p-3.5 dark:border-[#272A30] dark:bg-[#131416]">
+              <p className="text-xs font-semibold text-[#111827] dark:text-[#F3F4F6]">
+                Payment Details (Separate from Hotline)
+              </p>
+              <p className="mt-0.5 mb-3 text-[11px] text-[#6B7280] dark:text-[#8B929E]">
+                Shown to customers only when checking out items from this shop. Leave blank if a
+                provider is not accepted — E-Duka will never fall back to the shop hotline.
+              </p>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#374151] dark:text-[#D1D5DB]">
+                    MTN MoMo Payment Phone Number
+                  </label>
+                  <input
+                    value={mtnMomoPhone}
+                    onChange={(e) => setMtnMomoPhone(e.target.value)}
+                    placeholder="+250 78X XXX XXX"
+                    className={INPUT_CLASS}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#374151] dark:text-[#D1D5DB]">
+                    MTN MoMo Merchant / Payment Code
+                  </label>
+                  <input
+                    value={mtnMomoCode}
+                    onChange={(e) => setMtnMomoCode(e.target.value)}
+                    placeholder="e.g. 123456"
+                    className={INPUT_CLASS}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#374151] dark:text-[#D1D5DB]">
+                    Airtel Money Payment Phone Number
+                  </label>
+                  <input
+                    value={airtelMoneyPhone}
+                    onChange={(e) => setAirtelMoneyPhone(e.target.value)}
+                    placeholder="+250 73X XXX XXX"
+                    className={INPUT_CLASS}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#374151] dark:text-[#D1D5DB]">
+                    Airtel Money Merchant / Payment Code
+                  </label>
+                  <input
+                    value={airtelMoneyCode}
+                    onChange={(e) => setAirtelMoneyCode(e.target.value)}
+                    placeholder="e.g. 654321"
+                    className={INPUT_CLASS}
+                  />
+                </div>
+              </div>
             </div>
           </div>
 

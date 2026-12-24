@@ -9,6 +9,14 @@ import {
   sanitizeOptionalString,
   sanitizeString,
 } from '../lib/merchantHelpers.js';
+import {
+  detectPaymentColumnsOnShops,
+  extractShopPaymentDetails,
+  isMissingPaymentColumnError,
+  sanitizePaymentCode,
+  sanitizePaymentPhone,
+  stripInternalOpeningHoursMeta,
+} from '../lib/paymentRouting.js';
 import { requireAuth, type AuthenticatedRequest } from '../middleware/auth.js';
 import { AppError } from '../middleware/errorHandler.js';
 import { extractOfficialStoreMeta } from './adminOfficialStore.js';
@@ -16,6 +24,54 @@ import { extractOfficialStoreMeta } from './adminOfficialStore.js';
 export const shopsRouter = Router();
 
 shopsRouter.use('/shops', requireAuth);
+
+function serializeShop(shop: Record<string, unknown>) {
+  const meta = extractOfficialStoreMeta(shop);
+  const pay = extractShopPaymentDetails(shop);
+  return {
+    ...shop,
+    store_type: shop.is_official ? 'official' : 'merchant',
+    email: meta.email,
+    banner_path: meta.bannerPath,
+    banner_url: meta.bannerUrl,
+    opening_hours: stripInternalOpeningHoursMeta(shop.opening_hours),
+    logo_url: getPublicProductImageUrl(shop.logo_path as string | null),
+    mtn_momo_phone: pay.mtnMomoPhone,
+    mtn_momo_code: pay.mtnMomoCode,
+    airtel_money_phone: pay.airtelMoneyPhone,
+    airtel_money_code: pay.airtelMoneyCode,
+  };
+}
+
+function buildOpeningHoursWithMeta(
+  cleanHours: Record<string, unknown>,
+  rawExistingHours: unknown,
+  paymentMeta: {
+    mtn_momo_phone: string | null;
+    mtn_momo_code: string | null;
+    airtel_money_phone: string | null;
+    airtel_money_code: string | null;
+  } | null
+): Record<string, unknown> {
+  const existingObj =
+    typeof rawExistingHours === 'object' && rawExistingHours !== null && !Array.isArray(rawExistingHours)
+      ? (rawExistingHours as Record<string, unknown>)
+      : {};
+  const next: Record<string, unknown> = { ...cleanHours };
+  if (existingObj._official_meta && typeof existingObj._official_meta === 'object') {
+    next._official_meta = existingObj._official_meta;
+  }
+  const hasAnyPay =
+    paymentMeta &&
+    (paymentMeta.mtn_momo_phone ||
+      paymentMeta.mtn_momo_code ||
+      paymentMeta.airtel_money_phone ||
+      paymentMeta.airtel_money_code);
+  if (hasAnyPay && paymentMeta) {
+    next._payment_details = paymentMeta;
+  }
+  return next;
+}
 
 // GET /api/shops — merchant owner/staff views own shops only; super_admin can inspect all
 shopsRouter.get('/shops', async (req: AuthenticatedRequest, res, next) => {
@@ -37,22 +93,15 @@ shopsRouter.get('/shops', async (req: AuthenticatedRequest, res, next) => {
       query = query.eq('merchant_id', access.merchantId).eq('is_official', false);
     }
 
-    const { data, error } = await query;
+    const [{ data, error }, paymentFieldsReady] = await Promise.all([
+      query,
+      detectPaymentColumnsOnShops(db),
+    ]);
     if (error) throw mapDbError(error, 'Failed to load shops.');
 
     res.json({
-      shops: (data ?? []).map((shop) => {
-        const meta = extractOfficialStoreMeta(shop as Record<string, unknown>);
-        return {
-          ...shop,
-          store_type: shop.is_official ? 'official' : 'merchant',
-          email: meta.email,
-          banner_path: meta.bannerPath,
-          banner_url: meta.bannerUrl,
-          opening_hours: meta.cleanHours,
-          logo_url: getPublicProductImageUrl(shop.logo_path as string | null),
-        };
-      }),
+      shops: (data ?? []).map((shop) => serializeShop(shop as Record<string, unknown>)),
+      paymentFieldsReady,
     });
   } catch (err) {
     next(err);
@@ -71,16 +120,25 @@ shopsRouter.post('/shops', async (req: AuthenticatedRequest, res, next) => {
     const sector = sanitizeOptionalString(req.body?.sector, 80);
     const cell = sanitizeString(req.body?.cell, 80);
     const addressLine = sanitizeString(req.body?.addressLine, 240);
-    const phone = sanitizeOptionalString(req.body?.phone, 40);
+    const phone = sanitizeOptionalString(req.body?.phone, 40); // Hotline ONLY — never payment number
     const logoPath = sanitizeOptionalString(req.body?.logoPath, 300);
     const category = sanitizeString(req.body?.category, 80);
-    const openingHours =
-      typeof req.body?.openingHours === 'object' && req.body?.openingHours !== null
-        ? req.body.openingHours
-        : {};
+    const openingHours = stripInternalOpeningHoursMeta(req.body?.openingHours);
     const isOpen = req.body?.isOpen !== false;
     const isVisible = req.body?.isVisible !== false;
     const isActive = req.body?.isActive !== false;
+
+    // Separate payment details (never defaulted from hotline phone)
+    const mtnMomoPhone = sanitizePaymentPhone(req.body?.mtnMomoPhone, 'MTN MoMo payment phone number');
+    const mtnMomoCode = sanitizePaymentCode(req.body?.mtnMomoCode, 'MTN MoMo merchant/payment code');
+    const airtelMoneyPhone = sanitizePaymentPhone(
+      req.body?.airtelMoneyPhone,
+      'Airtel Money payment phone number'
+    );
+    const airtelMoneyCode = sanitizePaymentCode(
+      req.body?.airtelMoneyCode,
+      'Airtel Money merchant/payment code'
+    );
 
     const latitude =
       req.body?.latitude !== undefined && req.body?.latitude !== '' && req.body?.latitude !== null
@@ -139,43 +197,56 @@ shopsRouter.post('/shops', async (req: AuthenticatedRequest, res, next) => {
       throw new AppError(400, 'INVALID_UPLOAD_PATH', 'Invalid shop logo path.');
     }
 
-    const { data, error } = await db
-      .from('shops')
-      .insert({
-        merchant_id: merchantId,
-        is_official: isOfficial,
-        name,
-        description,
-        district,
-        sector,
-        cell,
-        address_line: addressLine,
-        phone,
-        logo_path: logoPath,
-        category,
-        opening_hours: openingHours,
-        is_open: isOpen,
-        is_visible: isVisible,
-        latitude,
-        longitude,
-        is_active: isActive,
-      })
-      .select('*')
-      .single();
+    const paymentMeta = {
+      mtn_momo_phone: mtnMomoPhone,
+      mtn_momo_code: mtnMomoCode,
+      airtel_money_phone: airtelMoneyPhone,
+      airtel_money_code: airtelMoneyCode,
+    };
 
-    if (error) throw mapDbError(error, 'Failed to create shop.');
+    const hasPayCols = await detectPaymentColumnsOnShops(db);
+    let paymentFieldsReady = hasPayCols;
 
-    const createdMeta = extractOfficialStoreMeta(data as Record<string, unknown>);
+    const payload: Record<string, unknown> = {
+      merchant_id: merchantId,
+      is_official: isOfficial,
+      name,
+      description,
+      district,
+      sector,
+      cell,
+      address_line: addressLine,
+      phone,
+      logo_path: logoPath,
+      category,
+      opening_hours: hasPayCols
+        ? openingHours
+        : buildOpeningHoursWithMeta(openingHours, null, paymentMeta),
+      is_open: isOpen,
+      is_visible: isVisible,
+      latitude,
+      longitude,
+      is_active: isActive,
+      ...(hasPayCols ? paymentMeta : {}),
+    };
+
+    let insertRes = await db.from('shops').insert(payload).select('*').single();
+
+    if (insertRes.error && hasPayCols && isMissingPaymentColumnError(insertRes.error)) {
+      paymentFieldsReady = false;
+      delete payload.mtn_momo_phone;
+      delete payload.mtn_momo_code;
+      delete payload.airtel_money_phone;
+      delete payload.airtel_money_code;
+      payload.opening_hours = buildOpeningHoursWithMeta(openingHours, null, paymentMeta);
+      insertRes = await db.from('shops').insert(payload).select('*').single();
+    }
+
+    if (insertRes.error) throw mapDbError(insertRes.error, 'Failed to create shop.');
+
     res.status(201).json({
-      shop: {
-        ...data,
-        store_type: data.is_official ? 'official' : 'merchant',
-        email: createdMeta.email,
-        banner_path: createdMeta.bannerPath,
-        banner_url: createdMeta.bannerUrl,
-        opening_hours: createdMeta.cleanHours,
-        logo_url: getPublicProductImageUrl(data.logo_path as string | null),
-      },
+      shop: serializeShop(insertRes.data as Record<string, unknown>),
+      paymentFieldsReady,
     });
   } catch (err) {
     next(err);
@@ -191,23 +262,26 @@ shopsRouter.patch('/shops/:id', async (req: AuthenticatedRequest, res, next) => 
 
     const { data: existing, error: findErr } = await db
       .from('shops')
-      .select('id, merchant_id, is_official')
+      .select('*')
       .eq('id', shopId)
       .maybeSingle();
 
     if (findErr) throw mapDbError(findErr);
     if (!existing) throw new AppError(404, 'NOT_FOUND', 'Shop not found.');
 
+    const existingRow = existing as Record<string, unknown>;
+
     if (!isSuperAdmin(auth)) {
-      if (existing.is_official || !existing.merchant_id) {
+      if (existingRow.is_official || !existingRow.merchant_id) {
         throw new AppError(403, 'FORBIDDEN', 'Independent merchants cannot modify E-Duka Official Store shops.');
       }
-      resolveMerchantAccess(auth, existing.merchant_id, {
+      resolveMerchantAccess(auth, String(existingRow.merchant_id), {
         requireApproved: true,
         requireOwner: true,
       });
     }
 
+    const currentPay = extractShopPaymentDetails(existingRow);
     const updates: Record<string, unknown> = {};
     if (req.body?.name !== undefined) {
       const val = sanitizeString(req.body.name, 140);
@@ -221,9 +295,6 @@ shopsRouter.patch('/shops/:id', async (req: AuthenticatedRequest, res, next) => 
     if (req.body?.addressLine !== undefined) updates.address_line = sanitizeString(req.body.addressLine, 240);
     if (req.body?.phone !== undefined) updates.phone = sanitizeOptionalString(req.body.phone, 40);
     if (req.body?.category !== undefined) updates.category = sanitizeString(req.body.category, 80);
-    if (req.body?.openingHours !== undefined && typeof req.body.openingHours === 'object' && req.body.openingHours !== null) {
-      updates.opening_hours = req.body.openingHours;
-    }
     if (req.body?.isOpen !== undefined) updates.is_open = Boolean(req.body.isOpen);
     if (req.body?.isVisible !== undefined) updates.is_visible = Boolean(req.body.isVisible);
     if (req.body?.isActive !== undefined) updates.is_active = Boolean(req.body.isActive);
@@ -233,7 +304,7 @@ shopsRouter.patch('/shops/:id', async (req: AuthenticatedRequest, res, next) => 
         lp &&
         !isSuperAdmin(auth) &&
         !lp.startsWith(`${auth.userId}/`) &&
-        (!existing.merchant_id || !lp.startsWith(`${String(existing.merchant_id)}/`))
+        (!existingRow.merchant_id || !lp.startsWith(`${String(existingRow.merchant_id)}/`))
       ) {
         throw new AppError(400, 'INVALID_UPLOAD_PATH', 'Invalid shop logo path.');
       }
@@ -248,30 +319,94 @@ shopsRouter.patch('/shops/:id', async (req: AuthenticatedRequest, res, next) => 
         req.body.longitude === '' || req.body.longitude === null ? null : Number(req.body.longitude);
     }
 
+    const payFieldSupplied =
+      req.body?.mtnMomoPhone !== undefined ||
+      req.body?.mtnMomoCode !== undefined ||
+      req.body?.airtelMoneyPhone !== undefined ||
+      req.body?.airtelMoneyCode !== undefined;
+
+    const nextPayMeta = {
+      mtn_momo_phone:
+        req.body?.mtnMomoPhone !== undefined
+          ? sanitizePaymentPhone(req.body.mtnMomoPhone, 'MTN MoMo payment phone number')
+          : currentPay.mtnMomoPhone,
+      mtn_momo_code:
+        req.body?.mtnMomoCode !== undefined
+          ? sanitizePaymentCode(req.body.mtnMomoCode, 'MTN MoMo merchant/payment code')
+          : currentPay.mtnMomoCode,
+      airtel_money_phone:
+        req.body?.airtelMoneyPhone !== undefined
+          ? sanitizePaymentPhone(req.body.airtelMoneyPhone, 'Airtel Money payment phone number')
+          : currentPay.airtelMoneyPhone,
+      airtel_money_code:
+        req.body?.airtelMoneyCode !== undefined
+          ? sanitizePaymentCode(req.body.airtelMoneyCode, 'Airtel Money merchant/payment code')
+          : currentPay.airtelMoneyCode,
+    };
+
+    const nextCleanHours =
+      req.body?.openingHours !== undefined &&
+      typeof req.body.openingHours === 'object' &&
+      req.body.openingHours !== null
+        ? stripInternalOpeningHoursMeta(req.body.openingHours)
+        : stripInternalOpeningHoursMeta(existingRow.opening_hours);
+
+    const hasPayCols = await detectPaymentColumnsOnShops(db);
+    let paymentFieldsReady = hasPayCols;
+
+    if (payFieldSupplied) {
+      if (hasPayCols) {
+        if (req.body?.mtnMomoPhone !== undefined) updates.mtn_momo_phone = nextPayMeta.mtn_momo_phone;
+        if (req.body?.mtnMomoCode !== undefined) updates.mtn_momo_code = nextPayMeta.mtn_momo_code;
+        if (req.body?.airtelMoneyPhone !== undefined) updates.airtel_money_phone = nextPayMeta.airtel_money_phone;
+        if (req.body?.airtelMoneyCode !== undefined) updates.airtel_money_code = nextPayMeta.airtel_money_code;
+      } else {
+        updates.opening_hours = buildOpeningHoursWithMeta(
+          nextCleanHours,
+          existingRow.opening_hours,
+          nextPayMeta
+        );
+      }
+    }
+
+    if (req.body?.openingHours !== undefined && !updates.opening_hours) {
+      updates.opening_hours = buildOpeningHoursWithMeta(
+        nextCleanHours,
+        existingRow.opening_hours,
+        hasPayCols ? null : nextPayMeta
+      );
+    }
+
     if (Object.keys(updates).length === 0) {
       throw new AppError(400, 'NO_CHANGES', 'No valid fields provided for update.');
     }
 
-    const { data, error } = await db
+    let updateRes = await db
       .from('shops')
       .update(updates)
       .eq('id', shopId)
       .select('*')
       .single();
 
-    if (error) throw mapDbError(error, 'Failed to update shop.');
+    if (updateRes.error && hasPayCols && isMissingPaymentColumnError(updateRes.error)) {
+      paymentFieldsReady = false;
+      delete updates.mtn_momo_phone;
+      delete updates.mtn_momo_code;
+      delete updates.airtel_money_phone;
+      delete updates.airtel_money_code;
+      updates.opening_hours = buildOpeningHoursWithMeta(
+        nextCleanHours,
+        existingRow.opening_hours,
+        nextPayMeta
+      );
+      updateRes = await db.from('shops').update(updates).eq('id', shopId).select('*').single();
+    }
 
-    const updatedMeta = extractOfficialStoreMeta(data as Record<string, unknown>);
+    if (updateRes.error) throw mapDbError(updateRes.error, 'Failed to update shop.');
+
     res.json({
-      shop: {
-        ...data,
-        store_type: data.is_official ? 'official' : 'merchant',
-        email: updatedMeta.email,
-        banner_path: updatedMeta.bannerPath,
-        banner_url: updatedMeta.bannerUrl,
-        opening_hours: updatedMeta.cleanHours,
-        logo_url: getPublicProductImageUrl(data.logo_path as string | null),
-      },
+      shop: serializeShop(updateRes.data as Record<string, unknown>),
+      paymentFieldsReady,
     });
   } catch (err) {
     next(err);
